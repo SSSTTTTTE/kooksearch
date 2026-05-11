@@ -1,0 +1,14 @@
+services:
+  kook-fun-order:
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+    container_name: kook-fun-order
+    env_file:
+      - .env
+    ports:
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-3001}:3001"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

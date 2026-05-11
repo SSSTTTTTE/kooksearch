@@ -1,0 +1,696 @@
+{% extends "base.html" %}
+{% block body %}
+{% if has_active_tasks %}
+<script>
+  window.setTimeout(function () { window.location.reload(); }, 2000);
+</script>
+{% endif %}
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">KOOK<span>SEARCH</span></div>
+    <button class="menu-button" aria-label="展开菜单">☰</button>
+    <nav aria-label="主导航">
+      <a class="active" href="/dashboard">总览</a>
+      <a href="/dashboard#tasks">抓取任务</a>
+      <a href="/dashboard#results">素材结果</a>
+      <a href="/dashboard#discovery">服务器搜索</a>
+      <a href="/ai-analysis">AI 分析</a>
+      <a href="/kook/auth">KOOK 授权</a>
+      <a href="/dashboard#settings">设置</a>
+    </nav>
+    <div class="server-status">
+      <span></span>
+      控制台在线
+      <small>KOOK {{ kook_status_label(kook_session.status) }}</small>
+      <small>版本 {{ app_version }}</small>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <span class="topbar-kicker">控制台与抓取任务</span>
+        <h1>仪表盘</h1>
+        <p>实时搜索、批量抓取与素材结果监控</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill {{ 'success' if kook_session.status == 'active' else 'warning' }}">
+          KOOK {{ kook_status_label(kook_session.status) }}
+        </span>
+        <span class="session-time">会话有效期：23:59:12</span>
+        <span class="avatar">A</span>
+        <span class="admin-copy">{{ user.display_name or user.email }}<br><small>{{ user.role }}</small></span>
+        <form method="post" action="/logout" class="logout-form">
+          <button class="logout-link" type="submit">退出</button>
+        </form>
+      </div>
+    </header>
+
+    {% if message or error %}
+    <div class="dashboard-notices">
+      {% if message %}
+      <p class="notice success">{{ message }}</p>
+      {% endif %}
+      {% if error %}
+      <p class="notice error">{{ error }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <section class="overview-strip" aria-label="控制台概览">
+      <article>
+        <span>任务总数</span>
+        <strong>{{ task_count }}</strong>
+        <small>当前账号抓取记录</small>
+      </article>
+      <article>
+        <span>运行状态</span>
+        <strong>{{ '活跃' if has_active_tasks else '待命' }}</strong>
+        <small>{{ '队列正在更新' if has_active_tasks else '暂无运行任务' }}</small>
+      </article>
+      <article>
+        <span>最近素材</span>
+        <strong>{{ recent_media_count }}</strong>
+        <small>{{ recent_thread_count }} 个线程来源</small>
+      </article>
+      <article>
+        <span>授权</span>
+        <strong>{{ kook_status_label(kook_session.status) }}</strong>
+        <small>{{ '可创建任务' if kook_session.status == 'active' else '需完成绑定' }}</small>
+      </article>
+    </section>
+
+    <section class="dashboard-grid">
+      <div class="dashboard-left-column">
+        <article class="panel auth-panel">
+          <div class="panel-title">
+            <h2>KOOK 授权状态</h2>
+            <span class="refresh-icon">↻</span>
+          </div>
+          <div class="status-card">
+            <strong>KOOK {{ kook_status_label(kook_session.status) }}</strong>
+            <span>{{ '凭证已隐藏' if kook_session.status == 'active' else '请先绑定' }}</span>
+          </div>
+          <dl class="auth-facts">
+            <div><dt>绑定时间</dt><dd>{{ format_beijing_time(kook_session.created_at) }}</dd></div>
+            <div><dt>会话状态</dt><dd><mark>{{ kook_status_label(kook_session.status) }}</mark></dd></div>
+            <div><dt>检查时间</dt><dd>{{ format_beijing_time(kook_session.last_checked_at) }}</dd></div>
+          </dl>
+          <div class="button-row">
+            <a class="button-link" href="/kook/auth">扫码绑定</a>
+            <a class="button-link secondary" href="/kook/auth/manual">手动授权</a>
+          </div>
+        </article>
+
+        <article class="panel selected-guilds-card">
+          <form id="selected-guilds-form" class="selected-guilds-panel" method="post" action="/tasks/batch">
+            <input type="hidden" name="page_size" value="20">
+            <input type="hidden" name="keyword" value="趣味单" data-selected-keyword>
+            <input type="hidden" name="limit_count" value="5" data-selected-limit>
+            <div class="selected-guilds-heading">
+              <div>
+                <h2>预选栏</h2>
+                <p class="micro-copy">多次搜索后，把要抓取的服务器先放到这里。</p>
+              </div>
+            </div>
+            <div class="selected-guilds-list" data-selected-list>
+              <p class="micro-copy">搜索后可把多个服务器加入这里，再一次获取。</p>
+            </div>
+            <div data-selected-hidden></div>
+            <div class="selected-guilds-actions">
+              <button type="submit" disabled>获取预选栏</button>
+              <button class="secondary" type="button" data-clear-selected>清空预选栏</button>
+            </div>
+          </form>
+        </article>
+      </div>
+
+      <article id="discovery" class="panel task-builder-panel">
+        <div class="task-builder-header">
+          <div>
+            <h2>创建抓取任务</h2>
+            <p class="micro-copy">选择一种任务来源，创建后会进入下方任务队列。</p>
+          </div>
+          <span class="task-builder-status">{{ '可创建任务' if kook_session.status == 'active' else '需先完成 KOOK 授权' }}</span>
+        </div>
+
+        <fieldset class="task-mode task-branch-picker">
+          <legend>任务类型</legend>
+          <label><input type="radio" name="task_branch" value="discovery" checked> 关键词搜索</label>
+          <label><input type="radio" name="task_branch" value="random"> 随机任务</label>
+        </fieldset>
+
+        <div class="task-branch" data-task-branch-panel="random" hidden>
+          <form class="quick-form random-form" method="post" action="/tasks/random">
+            <label>随机数量<input name="random_count" type="number" min="1" max="100" value="10"></label>
+            <label>随机关键词<input name="random_keyword" value="趣味单" placeholder="趣味单 / 充值福利"></label>
+            <button type="submit">随机获取</button>
+          </form>
+        </div>
+
+        <div class="task-branch active" data-task-branch-panel="discovery">
+          <form id="discovery-search-form" class="quick-form discovery-search-form" method="post" action="/discovery/search">
+            <label>搜索关键词<input name="discovery_keyword" value="{{ discovery_keyword or '电竞' }}" placeholder="服务器 ID / 公开 ID / 服务器名称"></label>
+            <label>搜索个数<input name="discovery_count" type="number" min="1" max="20" value="{{ discovery_count or 1 }}"></label>
+            <div class="discovery-actions">
+              <button type="submit"><span>搜索候选服务器</span><i aria-hidden="true"></i></button>
+              <button class="secondary" type="submit" name="discovery_refresh" value="1">刷新</button>
+            </div>
+          </form>
+          <form id="discovery-results-form" class="discovery-results" method="post" action="/tasks/batch" data-empty-text="没有搜索到候选服务器，请换服务器 ID、公开 ID 或名称重试。">
+            <input type="hidden" name="page_size" value="20">
+            <div class="batch-options">
+              <label>下载关键词<input id="batch-keyword-input" name="keyword" value="趣味单" placeholder="趣味单 / 充值福利"></label>
+              <label>下载数量<input id="batch-limit-input" name="limit_count" type="number" min="1" max="1000" value="5"></label>
+            </div>
+            <label class="select-all-row" {% if not discovered_guilds %}hidden{% endif %}>
+              <input id="candidate-select-all" type="checkbox" checked>
+              <span>全选候选服务器</span>
+            </label>
+            <div class="candidate-list" aria-live="polite">
+              {% if discovered_guilds %}
+              {% for guild in discovered_guilds %}
+              <div class="candidate-row" data-guild-id="{{ guild.kook_guild_id }}" data-guild-name="{{ guild.name or guild.kook_guild_id }}" data-guild-description="{{ guild.description or '-' }}" data-guild-reason="{{ guild.skipped_reason or guild.matched_reason }}">
+                <label class="candidate-main">
+                  <input type="checkbox" name="guild_ids" value="{{ guild.kook_guild_id }}" {{ '' if guild.skipped_reason else 'checked' }} {{ 'disabled' if guild.skipped_reason else '' }}>
+                  <span>
+                    <strong>{{ guild.name or guild.kook_guild_id }}</strong>
+                    <small>ID：{{ guild.kook_guild_id }}；{{ guild.description or '-' }}</small>
+                    <em>{{ guild.skipped_reason or guild.matched_reason }}</em>
+                  </span>
+                </label>
+                <details class="candidate-preview">
+                  <summary>展开预览</summary>
+                  <div class="preview-toolbar">
+                    <span>命中关键词：<strong data-preview-keyword>趣味单</strong></span>
+                    <span>实时命中 <strong data-preview-count>0</strong> 条</span>
+                  </div>
+                  <div class="preview-list"></div>
+                </details>
+                <div class="candidate-actions-row">
+                  <button class="secondary compact-button" type="button" data-add-selected>加入预选栏</button>
+                </div>
+              </div>
+              {% endfor %}
+              {% else %}
+              <p class="micro-copy discovery-empty">没有搜索到候选服务器，请换服务器 ID、公开 ID 或名称重试。</p>
+              {% endif %}
+            </div>
+            <button type="submit">创建批量任务</button>
+          </form>
+        </div>
+      </article>
+    </section>
+
+    <section id="tasks" class="panel task-queue">
+      <div class="section-heading-row">
+        <h2>任务队列</h2>
+        <div class="queue-actions">
+          <form method="post" action="/tasks/pause-all">
+            <button class="secondary compact-button" type="submit">暂停所有任务</button>
+          </form>
+          <form method="post" action="/tasks/cancel-all">
+            <button class="danger compact-button" type="submit">取消所有任务</button>
+          </form>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>任务 ID</th>
+            <th>服务器 ID</th>
+            <th>服务器名称</th>
+            <th>关键词</th>
+            <th>数量</th>
+            <th>状态</th>
+            <th>进度</th>
+            <th>创建时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if not tasks %}
+          <tr>
+            <td colspan="9" class="empty-cell">暂无任务，创建任务后会显示当前账号自己的抓取记录。</td>
+          </tr>
+          {% endif %}
+          {% for task in tasks %}
+          <tr>
+            <td>{{ task.task_id }}</td>
+            <td>{{ task.guild_id }}</td>
+            <td>{{ task.guild_name }}</td>
+            <td>{{ task.keyword }}</td>
+            <td>{{ task.amount }}</td>
+            <td><span class="badge {{ task.status }}">{{ task.status }}</span></td>
+            <td>
+              <span class="progress-wrap">
+                <span class="progress"><i style="width: {{ task.progress }}%"></i></span>
+                <small>{{ task.progress_label }}</small>
+              </span>
+            </td>
+            <td>{{ format_beijing_time(task.created_at) }}</td>
+            <td><a href="/tasks/{{ task.task_id[1:] }}">查看</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if task_count > 10 %}
+      <nav class="pagination" aria-label="任务队列分页">
+        <span>第 {{ task_page }} / {{ total_task_pages }} 页，共 {{ task_count }} 条</span>
+        <div>
+          {% if has_previous_task_page %}
+          <a class="button-link secondary compact-link" href="/dashboard?page={{ task_page - 1 }}#tasks">上一页</a>
+          {% else %}
+          <span class="button-link secondary compact-link disabled">上一页</span>
+          {% endif %}
+          {% if has_next_task_page %}
+          <a class="button-link secondary compact-link" href="/dashboard?page={{ task_page + 1 }}#tasks">下一页</a>
+          {% else %}
+          <span class="button-link secondary compact-link disabled">下一页</span>
+          {% endif %}
+        </div>
+      </nav>
+      {% endif %}
+    </section>
+
+    <section id="results" class="bottom-grid">
+      <article class="panel summary-panel">
+        <h2>最近结果摘要</h2>
+        {% if recent_success %}
+        <div class="summary-strip">
+          <span>任务<strong>#{{ recent_success.id }}</strong></span>
+          <span>服务器<strong>{{ recent_success.guild_id or '-' }}</strong></span>
+          <span>线程数<strong>{{ recent_thread_count }}</strong></span>
+          <span>图片数<strong>{{ recent_media_count }}</strong></span>
+          <span>抓取时间<strong>{{ format_beijing_time(recent_success.finished_at) }}</strong></span>
+          <span>状态<strong>{{ recent_success.status }}</strong></span>
+        </div>
+        {% if recent_media_count %}
+        <div class="download-row">
+          <code>/exports/{{ recent_success.id }}.zip</code>
+          <a class="button-link" href="/exports/{{ recent_success.id }}.zip">下载 ZIP</a>
+        </div>
+        {% endif %}
+        {% else %}
+        <p class="empty-cell compact-empty">暂无成功结果，完成抓取后这里会显示当前账号自己的素材摘要。</p>
+        {% endif %}
+      </article>
+      <article class="panel log-panel">
+        <h2>活动日志</h2>
+        {% if tasks %}
+        <p class="micro-copy">任务队列日志按每页 10 条自动分页。</p>
+        <ol>
+          {% for task in tasks %}
+          <li><time>{{ format_beijing_time(task.created_at) }}</time>任务 {{ task.task_id }} 当前状态：{{ task.status }}</li>
+          {% endfor %}
+        </ol>
+        {% else %}
+        <p class="empty-cell compact-empty">暂无活动日志。</p>
+        {% endif %}
+      </article>
+    </section>
+
+    <section id="settings" class="panel settings-panel">
+      <h2>设置</h2>
+      <div class="settings-grid">
+        <span>当前账号</span>
+        <strong>{{ user.display_name or user.email }}</strong>
+        <span>KOOK 状态</span>
+        <strong>{{ kook_status_label(kook_session.status) }}</strong>
+        <span>任务权限</span>
+        <strong>{{ '可创建任务' if kook_session.status == 'active' else '需先完成 KOOK 授权' }}</strong>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+  const taskBranchInputs = document.querySelectorAll("input[name='task_branch']");
+  const taskBranchPanels = document.querySelectorAll("[data-task-branch-panel]");
+  const discoverySearchForm = document.querySelector("#discovery-search-form");
+  const discoveryResultsForm = document.querySelector("#discovery-results-form");
+  const candidateList = discoveryResultsForm?.querySelector(".candidate-list");
+  const candidateSelectAll = document.querySelector("#candidate-select-all");
+  const selectAllRow = document.querySelector(".select-all-row");
+  const batchKeywordInput = document.querySelector("#batch-keyword-input");
+  const batchLimitInput = document.querySelector("#batch-limit-input");
+  const selectedGuildsForm = document.querySelector("#selected-guilds-form");
+  const selectedGuildsList = document.querySelector("[data-selected-list]");
+  const selectedGuildsHidden = document.querySelector("[data-selected-hidden]");
+  const selectedKeywordInput = document.querySelector("[data-selected-keyword]");
+  const selectedLimitInput = document.querySelector("[data-selected-limit]");
+  const selectedSubmitButton = selectedGuildsForm?.querySelector("button[type='submit']");
+  const selectedGuilds = new Map();
+
+  function syncTaskBranch() {
+    const branch = document.querySelector("input[name='task_branch']:checked")?.value || "discovery";
+    taskBranchPanels.forEach((panel) => {
+      const isActive = panel.dataset.taskBranchPanel === branch;
+      panel.classList.toggle("active", isActive);
+      panel.hidden = !isActive;
+    });
+  }
+
+  function escapeText(value) {
+    return String(value || "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[char]));
+  }
+
+  function renderDiscoveryCandidates(candidates) {
+    if (!candidateList) return;
+    if (!candidates.length) {
+      candidateList.innerHTML = `<p class="micro-copy discovery-empty">${escapeText(discoveryResultsForm.dataset.emptyText)}</p>`;
+      if (selectAllRow) selectAllRow.hidden = true;
+      return;
+    }
+    if (selectAllRow) selectAllRow.hidden = false;
+    candidateList.innerHTML = candidates.map((candidate) => {
+      const disabled = "";
+      const checked = " checked";
+      const reason = candidate.skipped_reason || candidate.matched_reason || "发现页候选";
+      return `
+        <div class="candidate-row" data-guild-id="${escapeText(candidate.guild_id)}" data-guild-name="${escapeText(candidate.name || candidate.guild_id)}" data-guild-description="${escapeText(candidate.description || "-")}" data-guild-reason="${escapeText(reason)}">
+          <label class="candidate-main">
+            <input type="checkbox" name="guild_ids" value="${escapeText(candidate.guild_id)}"${checked}${disabled}>
+            <span>
+              <strong>${escapeText(candidate.name || candidate.guild_id)}</strong>
+              <small>ID：${escapeText(candidate.guild_id)}；${escapeText(candidate.description || "-")}</small>
+              <em>${escapeText(reason)}</em>
+            </span>
+          </label>
+          <details class="candidate-preview">
+            <summary>展开预览</summary>
+            <div class="preview-toolbar">
+              <span>命中关键词：<strong data-preview-keyword>${escapeText(batchKeywordInput?.value || "趣味单")}</strong></span>
+              <span>实时命中 <strong data-preview-count>0</strong> 条</span>
+            </div>
+            <div class="preview-list"></div>
+          </details>
+          <div class="candidate-actions-row">
+            <button class="secondary compact-button" type="button" data-add-selected>加入预选栏</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+    syncSelectedButtons();
+    renderCandidatePreviews();
+    syncCandidateSelectAll();
+  }
+
+  function syncSelectedFormOptions() {
+    if (selectedKeywordInput) selectedKeywordInput.value = String(batchKeywordInput?.value || "趣味单").trim() || "趣味单";
+    if (selectedLimitInput) selectedLimitInput.value = String(batchLimitInput?.value || "5").trim() || "5";
+  }
+
+  function rowSelectedPreviewCount(row) {
+    return row.querySelectorAll(".preview-item input[type='checkbox']:checked").length;
+  }
+
+  function fallbackRowItemCount(row) {
+    if (row.dataset.previewStatus !== "done") return 0;
+    const previewCount = parseInt(row.dataset.previewCount || "0", 10);
+    return Number.isFinite(previewCount) ? previewCount : 0;
+  }
+
+  function hasPendingSelectedPreview() {
+    return selectedCandidateRows().some((row) => row.dataset.previewStatus !== "done");
+  }
+
+  function selectedCandidateRows() {
+    return Array.from(document.querySelectorAll(".candidate-row")).filter((row) => {
+      return row.querySelector("input[name='guild_ids']")?.checked;
+    });
+  }
+
+  function rowCurrentItemCount(row) {
+    if (row.querySelectorAll(".preview-item input[type='checkbox']").length) {
+      return rowSelectedPreviewCount(row);
+    }
+    return fallbackRowItemCount(row);
+  }
+
+  function currentSelectionItemCount() {
+    return selectedCandidateRows().reduce((total, row) => {
+      return total + rowCurrentItemCount(row);
+    }, 0);
+  }
+
+  function candidateFromRow(row) {
+    return {
+      guild_id: row.dataset.guildId || "",
+      name: row.dataset.guildName || row.dataset.guildId || "",
+      description: row.dataset.guildDescription || "-",
+      reason: row.dataset.guildReason || "已加入预选栏",
+      item_count: rowCurrentItemCount(row),
+    };
+  }
+
+  function renderSelectedGuilds() {
+    syncSelectedFormOptions();
+    const items = Array.from(selectedGuilds.values());
+    if (!selectedGuildsList || !selectedGuildsHidden || !selectedSubmitButton) return;
+    selectedSubmitButton.disabled = !items.length;
+    const selectedItemCount = items.reduce((total, item) => total + (parseInt(item.item_count, 10) || 0), 0);
+    selectedSubmitButton.textContent = selectedItemCount ? `获取 ${selectedItemCount} 个趣味单` : "获取预选栏";
+    selectedGuildsHidden.innerHTML = items.map((item) => (
+      `<input type="hidden" name="guild_ids" value="${escapeText(item.guild_id)}">`
+    )).join("");
+    if (!items.length) {
+      selectedGuildsList.innerHTML = `<p class="micro-copy">搜索后可把多个服务器加入这里，再一次获取。</p>`;
+      syncSelectedButtons();
+      return;
+    }
+    selectedGuildsList.innerHTML = items.map((item) => `
+      <div class="selected-guild-item" data-selected-guild-id="${escapeText(item.guild_id)}">
+        <span>
+          <strong>${escapeText(item.name || item.guild_id)}</strong>
+          <small>${escapeText(item.guild_id)}</small>
+        </span>
+        <b>${escapeText(item.item_count || 0)} 个</b>
+        <button class="text-button" type="button" data-remove-selected="${escapeText(item.guild_id)}">移除</button>
+      </div>
+    `).join("");
+    syncSelectedButtons();
+  }
+
+  function syncSelectedButtons() {
+    const currentCount = currentSelectionItemCount();
+    const isPending = hasPendingSelectedPreview();
+    const hasRowsToAdd = selectedCandidateRows().some((row) => !selectedGuilds.has(row.dataset.guildId || ""));
+    document.querySelectorAll("[data-add-selected]").forEach((button) => {
+      if (isPending) {
+        button.textContent = "正在获取趣味单...";
+        button.disabled = true;
+        return;
+      }
+      button.textContent = currentCount > 0 ? `将 ${currentCount} 个趣味单加入预选栏` : "未命中趣味单";
+      button.disabled = !hasRowsToAdd || currentCount < 1;
+    });
+  }
+
+  function addSelectedCandidatesToSelected() {
+    selectedCandidateRows().forEach((row) => {
+      const candidate = candidateFromRow(row);
+      if (!candidate.guild_id) return;
+      selectedGuilds.set(candidate.guild_id, candidate);
+    });
+    renderSelectedGuilds();
+  }
+
+  function candidateCheckboxes() {
+    if (!candidateList) return [];
+    return Array.from(candidateList.querySelectorAll("input[name='guild_ids']:not(:disabled)"));
+  }
+
+  function syncCandidateSelectAll() {
+    if (!candidateSelectAll) return;
+    const boxes = candidateCheckboxes();
+    if (!boxes.length) {
+      candidateSelectAll.checked = false;
+      candidateSelectAll.indeterminate = false;
+      if (selectAllRow) selectAllRow.hidden = true;
+      return;
+    }
+    if (selectAllRow) selectAllRow.hidden = false;
+    const checkedCount = boxes.filter((box) => box.checked).length;
+    candidateSelectAll.checked = checkedCount === boxes.length;
+    candidateSelectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+  }
+
+  let previewRequestId = 0;
+
+  function previewLabel(match) {
+    const category = match.category ? ` / ${match.category}` : "";
+    return `${match.channel_name || "帖子频道"}${category} - ${match.title || match.thread_id || "未命名帖子"}`;
+  }
+
+  async function loadCandidatePreview(row, requestId, { renderList = true } = {}) {
+    const keyword = String(batchKeywordInput?.value || "趣味单").trim() || "趣味单";
+    const count = Math.max(1, Math.min(parseInt(batchLimitInput?.value || "10", 10) || 10, 1000));
+    const guildId = row.dataset.guildId || "";
+    const keywordNode = row.querySelector("[data-preview-keyword]");
+    const countNode = row.querySelector("[data-preview-count]");
+    const list = row.querySelector(".preview-list");
+    if (keywordNode) keywordNode.textContent = keyword;
+    if (countNode) countNode.textContent = "…";
+    row.dataset.previewStatus = "loading";
+    row.dataset.previewCount = "0";
+    syncSelectedButtons();
+    if (!list || !guildId) return;
+    if (renderList) list.innerHTML = `<p class="micro-copy">正在实时预览服务器内匹配帖子...</p>`;
+    const params = new URLSearchParams({ guild_id: guildId, keyword, count: String(count) });
+    try {
+      const response = await fetch(`/api/discovery/preview?${params.toString()}`, {
+        headers: { "Accept": "application/json" },
+      });
+      if (requestId !== previewRequestId) return;
+      if (!response.ok) {
+        if (countNode) countNode.textContent = "0";
+        row.dataset.previewStatus = "done";
+        row.dataset.previewCount = "0";
+        if (renderList) list.innerHTML = `<p class="micro-copy">实时预览失败，请稍后重试。</p>`;
+        syncSelectedButtons();
+        return;
+      }
+      const data = await response.json();
+      const matches = data.matches || [];
+      const matchCount = Number(data.count || matches.length || 0);
+      row.dataset.previewStatus = "done";
+      row.dataset.previewCount = String(matchCount);
+      if (countNode) countNode.textContent = String(matchCount);
+      if (!matches.length) {
+        if (renderList) list.innerHTML = `<p class="micro-copy">当前服务器未实时预览到“${escapeText(keyword)}”。</p>`;
+        syncSelectedButtons();
+        return;
+      }
+      if (renderList) {
+        list.innerHTML = matches.map((match) => `
+          <label class="preview-item">
+            <input type="checkbox" checked>
+            <span>${escapeText(previewLabel(match))}</span>
+          </label>
+        `).join("");
+      }
+      syncSelectedButtons();
+    } catch {
+      if (requestId !== previewRequestId) return;
+      if (countNode) countNode.textContent = "0";
+      row.dataset.previewStatus = "done";
+      row.dataset.previewCount = "0";
+      if (renderList) list.innerHTML = `<p class="micro-copy">实时预览失败，请稍后重试。</p>`;
+      syncSelectedButtons();
+    }
+  }
+
+  function renderCandidatePreviews() {
+    const requestId = ++previewRequestId;
+    const keyword = String(batchKeywordInput?.value || "趣味单").trim() || "趣味单";
+    document.querySelectorAll(".candidate-row").forEach((row) => {
+      const keywordNode = row.querySelector("[data-preview-keyword]");
+      const countNode = row.querySelector("[data-preview-count]");
+      const list = row.querySelector(".preview-list");
+      if (keywordNode) keywordNode.textContent = keyword;
+      if (countNode) countNode.textContent = "…";
+      row.dataset.previewStatus = "idle";
+      row.dataset.previewCount = "0";
+      if (!list) return;
+      const details = row.querySelector(".candidate-preview");
+      if (!details?.open) {
+        list.innerHTML = "";
+      }
+      loadCandidatePreview(row, requestId, { renderList: !!details?.open });
+    });
+  }
+
+  taskBranchInputs.forEach((input) => input.addEventListener("change", syncTaskBranch));
+  syncTaskBranch();
+  batchKeywordInput?.addEventListener("input", renderCandidatePreviews);
+  batchKeywordInput?.addEventListener("input", renderSelectedGuilds);
+  batchLimitInput?.addEventListener("input", renderCandidatePreviews);
+  batchLimitInput?.addEventListener("input", renderSelectedGuilds);
+  candidateSelectAll?.addEventListener("change", () => {
+    candidateCheckboxes().forEach((box) => {
+      box.checked = candidateSelectAll.checked;
+    });
+    syncCandidateSelectAll();
+    syncSelectedButtons();
+  });
+  candidateList?.addEventListener("change", (event) => {
+    if (event.target?.matches?.("input[name='guild_ids']")) {
+      syncCandidateSelectAll();
+      syncSelectedButtons();
+    }
+    if (event.target?.matches?.(".preview-item input[type='checkbox']")) {
+      syncSelectedButtons();
+    }
+  });
+  candidateList?.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-add-selected]");
+    if (!button) return;
+    addSelectedCandidatesToSelected();
+  });
+  candidateList?.addEventListener("toggle", (event) => {
+    if (event.target?.matches?.(".candidate-preview") && event.target.open) {
+      renderCandidatePreviews();
+    }
+  }, true);
+  renderCandidatePreviews();
+  syncCandidateSelectAll();
+  renderSelectedGuilds();
+
+  selectedGuildsForm?.addEventListener("click", (event) => {
+    const removeButton = event.target?.closest?.("[data-remove-selected]");
+    if (!removeButton) return;
+    selectedGuilds.delete(removeButton.dataset.removeSelected || "");
+    renderSelectedGuilds();
+  });
+  selectedGuildsForm?.querySelector("[data-clear-selected]")?.addEventListener("click", () => {
+    selectedGuilds.clear();
+    renderSelectedGuilds();
+  });
+  selectedGuildsForm?.addEventListener("submit", (event) => {
+    syncSelectedFormOptions();
+    if (!selectedGuilds.size) {
+      event.preventDefault();
+    }
+  });
+
+  discoverySearchForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submitter = event.submitter;
+    const formData = new FormData(discoverySearchForm);
+    const keyword = String(formData.get("discovery_keyword") || "").trim();
+    const count = String(formData.get("discovery_count") || "10").trim();
+    if (!keyword) {
+      renderDiscoveryCandidates([]);
+      return;
+    }
+    const refresh = submitter?.name === "discovery_refresh" ? String(Date.now()) : "";
+    const params = new URLSearchParams({ keyword, count, refresh });
+    discoverySearchForm.classList.add("is-loading");
+    discoverySearchForm.querySelectorAll("button").forEach((button) => {
+      button.disabled = true;
+    });
+    try {
+      const response = await fetch(`/api/discovery/search?${params.toString()}`, {
+        headers: { "Accept": "application/json" },
+      });
+      if (!response.ok) {
+        renderDiscoveryCandidates([]);
+        return;
+      }
+      const data = await response.json();
+      renderDiscoveryCandidates(data.candidates || []);
+    } finally {
+      discoverySearchForm.classList.remove("is-loading");
+      discoverySearchForm.querySelectorAll("button").forEach((button) => {
+        button.disabled = false;
+      });
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="login-shell">
+  <section class="login-panel" aria-labelledby="login-title">
+    <div class="brand-mark">KOOK</div>
+    <h1 id="login-title">趣味单抓取后台</h1>
+    <p>管理员入口</p>
+    {% if error %}
+    <div class="login-error" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/login" class="login-form">
+      <label>
+        用户名
+        <input name="email" type="text" value="{{ email or '' }}" autocomplete="username">
+      </label>
+      <label>
+        密码
+        <input name="password" type="password" autocomplete="current-password">
+      </label>
+      <button type="submit">进入仪表盘</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

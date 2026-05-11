@@ -1,0 +1,8 @@
+{
+  "scripts": {
+    "test:e2e": "playwright test tests/e2e/test_dashboard.spec.ts tests/e2e/test_login.spec.ts tests/e2e/test_kook_auth.spec.ts tests/e2e/test_task_flow.spec.ts tests/e2e/test_zip_and_random.spec.ts tests/e2e/test_safety_boundaries.spec.ts tests/e2e/test_discovery_search.spec.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.45.1"
+  }
+}

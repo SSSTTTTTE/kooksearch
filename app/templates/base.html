@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ app_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ app_version }}-stitch-console">
+  </head>
+  <body>
+    {% block body %}{% endblock %}
+    <footer class="site-footer">版本 {{ app_version }}</footer>
+    <script>
+      function syncSidebarNavState() {
+        const links = Array.from(document.querySelectorAll(".sidebar nav a"));
+        if (!links.length) return;
+        const currentPath = window.location.pathname;
+        const currentHash = window.location.hash;
+        let matched = null;
+        for (const link of links) {
+          const url = new URL(link.getAttribute("href"), window.location.origin);
+          const samePath = url.pathname === currentPath;
+          const sameHash = url.hash === currentHash;
+          const dashboardRoot = currentPath === "/dashboard" && !currentHash && url.pathname === "/dashboard" && !url.hash;
+          const authChild = currentPath.startsWith("/kook/auth") && url.pathname === "/kook/auth";
+          if ((samePath && sameHash) || dashboardRoot || authChild) {
+            matched = link;
+          }
+        }
+        links.forEach((link) => {
+          const isActive = link === matched;
+          link.classList.toggle("active", isActive);
+          if (isActive) {
+            link.setAttribute("aria-current", "page");
+          } else {
+            link.removeAttribute("aria-current");
+          }
+        });
+      }
+
+      document.querySelectorAll(".menu-button").forEach((button) => {
+        button.addEventListener("click", () => {
+          document.body.classList.toggle("sidebar-collapsed");
+        });
+      });
+
+      document.querySelectorAll(".sidebar nav a").forEach((link) => {
+        link.addEventListener("click", () => {
+          window.requestAnimationFrame(syncSidebarNavState);
+        });
+      });
+
+      window.addEventListener("hashchange", syncSidebarNavState);
+      window.addEventListener("popstate", syncSidebarNavState);
+      syncSidebarNavState();
+    </script>
+  </body>
+</html>

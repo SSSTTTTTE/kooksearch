@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block body %}
+{% if task.status in ["queued", "running"] %}
+<script>
+  window.setTimeout(function () { window.location.reload(); }, 800);
+</script>
+{% endif %}
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">KOOK</div>
+    <nav aria-label="主导航">
+      <a href="/dashboard">仪表盘</a>
+      <a class="active" href="/tasks/{{ task.id }}">任务详情</a>
+      <a href="/ai-analysis">AI 分析</a>
+      <a href="/kook/auth">凭证管理</a>
+    </nav>
+    <div class="server-status">
+      <span></span>
+      服务运行中
+      <small>版本 {{ app_version }}</small>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <h1>任务 #{{ task.id }}</h1>
+        <p>{{ task.guild_id or '-' }} / {{ task.channel_id or '自动筛选频道' }}</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="badge {{ task.status }}">{{ task.status }}</span>
+        {% if media %}
+        <a class="button-link" href="/api/tasks/{{ task.id }}/download.zip">下载 ZIP</a>
+        {% endif %}
+        <a class="button-link secondary" href="/dashboard">返回仪表盘</a>
+      </div>
+    </header>
+
+    {% if message %}
+    <p class="notice success">{{ message }}</p>
+    {% endif %}
+
+    <section class="task-detail-grid">
+      <article class="panel">
+        <h2>任务状态</h2>
+        <dl class="detail-list">
+          <div><dt>关键词</dt><dd>{{ task.keyword or '-' }}</dd></div>
+          <div><dt>数量限制</dt><dd>{{ task.limit_count }}</dd></div>
+          <div><dt>业务状态</dt><dd>{{ task.result_status or '-' }}</dd></div>
+          <div><dt>临时加入</dt><dd>{{ '已允许' if task.allow_temporary_join else '未允许' }}</dd></div>
+          <div><dt>本任务新加入</dt><dd>{{ '是' if task.joined_during_task else '否' }}</dd></div>
+          <div><dt>创建时间</dt><dd>{{ format_beijing_time(task.created_at) }}</dd></div>
+          <div><dt>开始时间</dt><dd>{{ format_beijing_time(task.started_at) }}</dd></div>
+          <div><dt>结束时间</dt><dd>{{ format_beijing_time(task.finished_at) }}</dd></div>
+        </dl>
+        {% if task.error_message %}
+        <p class="notice error">{{ task.error_message }}</p>
+        {% endif %}
+        {% if task.result_status in ["preview_only", "need_join", "redirect_customer_service", "cleanup_required", "unauthorized", "rate_limited"] %}
+        <p class="notice warning">{{ access_status_message(task.result_status) }}</p>
+        {% endif %}
+      </article>
+
+      <article class="panel">
+        <h2>访问边界</h2>
+        <table class="compact-table">
+          <thead>
+            <tr>
+              <th>服务器</th>
+              <th>状态</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% if not guilds %}
+            <tr><td colspan="3" class="empty-cell">暂无服务器访问记录。</td></tr>
+            {% endif %}
+            {% for guild in guilds %}
+            <tr>
+              <td>{{ guild.name or guild.kook_guild_id }}</td>
+              <td>{{ {'preview_only':'仅预览','need_join':'需加入','redirect_customer_service':'接待跳过','cleanup_required':'退出失败','unauthorized':'登录态过期','rate_limited':'限流','success':'成功','joined_for_scrape':'临时加入','failed':'失败'}.get(guild.access_status, guild.access_status or '-') }}</td>
+              <td>{{ access_status_message(guild.access_status or '') or '已按当前账号权限读取。' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </article>
+
+      <article class="panel media-panel">
+        <h2>图片元数据</h2>
+        <table class="compact-table">
+          <thead>
+            <tr>
+              <th>预览</th>
+              <th>文件名</th>
+              <th>帖子</th>
+              <th>大小</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% if not media %}
+            <tr><td colspan="5" class="empty-cell">暂无图片元数据。</td></tr>
+            {% endif %}
+            {% for asset in media %}
+            <tr>
+              <td>
+                {% if asset.download_status == "success" %}
+                <button class="media-thumb" type="button" data-full-src="/api/tasks/{{ task.id }}/media/{{ asset.id }}" aria-label="预览 {{ asset.file_name }}">
+                  <img src="/api/tasks/{{ task.id }}/media/{{ asset.id }}" alt="{{ asset.title or asset.file_name }}">
+                </button>
+                {% else %}
+                -
+                {% endif %}
+              </td>
+              <td><a href="/api/tasks/{{ task.id }}/media/{{ asset.id }}" target="_blank">{{ asset.file_name }}</a></td>
+              <td>{{ asset.title or asset.kook_thread_id }}</td>
+              <td>{{ asset.size_bytes or '-' }}</td>
+              <td>{{ asset.download_status }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </article>
+    </section>
+
+    <section class="panel task-queue">
+      <h2>帖子结果</h2>
+      <p class="micro-copy">按 KOOK 服务器上传时间（create_time）从新到旧排序。</p>
+      <table>
+        <thead>
+          <tr>
+            <th>帖子 ID</th>
+            <th>标题</th>
+            <th>服务器上传时间</th>
+            <th>频道</th>
+            <th>图片数</th>
+            <th>来源</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if not threads %}
+          <tr><td colspan="6" class="empty-cell">暂无帖子结果。任务失败原因会显示在上方。</td></tr>
+          {% endif %}
+          {% for thread in threads %}
+          <tr>
+            <td>{{ thread.kook_thread_id }}</td>
+            <td>{{ thread.title or '-' }}</td>
+            <td>{{ format_kook_time(thread.server_create_time_ms) }}</td>
+            <td>{{ thread.channel_name or thread.kook_channel_id }}</td>
+            <td>{{ thread.media_count }}</td>
+            <td>{% if thread.source_url %}<a href="{{ thread.source_url }}">打开</a>{% else %}-{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+<dialog id="media-preview-dialog" class="media-preview-dialog">
+  <form method="dialog">
+    <button class="secondary" type="submit">关闭</button>
+  </form>
+  <img alt="趣味单大图预览">
+</dialog>
+<script>
+  const mediaDialog = document.querySelector("#media-preview-dialog");
+  const mediaDialogImage = mediaDialog?.querySelector("img");
+  document.querySelectorAll(".media-thumb").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!mediaDialog || !mediaDialogImage) return;
+      mediaDialogImage.src = button.dataset.fullSrc || "";
+      mediaDialog.showModal();
+    });
+  });
+</script>
+{% endblock %}

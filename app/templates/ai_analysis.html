@@ -1,0 +1,510 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">KOOK<span>SEARCH</span></div>
+    <button class="menu-button" aria-label="展开菜单">☰</button>
+    <nav aria-label="主导航">
+      <a href="/dashboard">总览</a>
+      <a href="/dashboard#tasks">抓取任务</a>
+      <a href="/dashboard#results">素材结果</a>
+      <a href="/dashboard#discovery">服务器搜索</a>
+      <a class="active" href="/ai-analysis">AI 分析</a>
+      <a href="/kook/auth">KOOK 授权</a>
+      <a href="/dashboard#settings">设置</a>
+    </nav>
+    <div class="server-status">
+      <span></span>
+      控制台在线
+      <small>模型 {{ model_name }}</small>
+      <small>版本 {{ app_version }}</small>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div>
+        <h1>AI 分析</h1>
+        <p>选择已完成任务，让 AI 从图片中提炼新的趣味单思路</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill">百炼 {{ model_name }}</span>
+        <span class="avatar">A</span>
+        <span class="admin-copy">{{ user.display_name or user.email }}<br><small>{{ user.role }}</small></span>
+      </div>
+    </header>
+
+    <section class="ai-analysis-grid">
+      <article class="panel ai-key-panel">
+        <div class="panel-title">
+          <h2>百炼 API Key</h2>
+          <span id="ai-key-state" class="task-builder-status">未校验</span>
+        </div>
+        <form id="ai-key-form" class="quick-form ai-key-form" autocomplete="off">
+          <label>API Key<input id="ai-api-key" name="api_key" type="password" placeholder="sk-..." autocomplete="off"></label>
+          <button type="submit">确定</button>
+        </form>
+        <p class="micro-copy">Key 只保存在当前浏览器会话中，刷新后仍可继续使用；重新登录后需要再次输入。</p>
+        <p id="ai-key-message" class="micro-copy"></p>
+      </article>
+
+      <article class="panel ai-task-panel">
+        <div class="section-heading-row">
+          <h2>选择已完成任务</h2>
+          <label class="select-all-row ai-select-all">
+            <input id="ai-select-all" type="checkbox">
+            <span>全选</span>
+          </label>
+        </div>
+        <p class="micro-copy">为保证报告完整，一次最多分析 5 张图片；图片较多的任务请单独分析或减少选择。</p>
+        <form id="ai-analysis-form">
+          <div class="ai-task-list">
+            {% if not tasks %}
+            <p class="empty-cell compact-empty">暂无可分析任务。完成抓取并下载到图片后，这里会出现可勾选任务。</p>
+            {% endif %}
+            {% for task in tasks %}
+            <div class="ai-task-row">
+              <label class="ai-task-main">
+                <input type="checkbox" name="task_ids" value="{{ task.id }}">
+                <span>
+                  <strong>任务 #{{ task.id }} · {{ task.keyword or '趣味单' }}</strong>
+                  <small>{{ task.guild_name or task.guild_id or '-' }} / {{ task.status }} / {{ task.downloaded_count }} 张图片 / {{ format_beijing_time(task.finished_at or task.created_at) }}</small>
+                </span>
+              </label>
+              <details class="ai-task-media">
+                <summary>查看 {{ task.downloaded_count }} 张图片</summary>
+                <div class="ai-media-strip">
+                  {% for asset in task_media.get(task.id, []) %}
+                  <a class="ai-media-thumb" href="/api/tasks/{{ task.id }}/media/{{ asset.id }}" target="_blank" data-title="{{ asset.title or asset.file_name }}" aria-label="打开 {{ asset.file_name }}">
+                    <img src="/api/tasks/{{ task.id }}/media/{{ asset.id }}" alt="{{ asset.title or asset.file_name }}">
+                    <span>{{ loop.index }}</span>
+                  </a>
+                  {% endfor %}
+                </div>
+              </details>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="ai-action-row">
+            <label>用户提示词<input id="ai-user-prompt" name="user_prompt" placeholder="例如：更偏三角洲、价格要适合低客单、玩法要刺激但好执行"></label>
+            <button id="ai-analyze-button" type="submit">AI 智能分析</button>
+          </div>
+        </form>
+      </article>
+    </section>
+
+    <section class="panel ai-result-panel">
+      <div class="section-heading-row">
+        <h2>分析结果</h2>
+        <div class="ai-result-actions">
+          <span id="ai-result-meta" class="micro-copy">等待选择任务</span>
+          <button id="ai-report-button" class="secondary compact-button" type="button" hidden>打开 HTML 报告</button>
+        </div>
+      </div>
+      <div id="ai-result" class="ai-result empty-cell compact-empty">分析完成后会在这里生成新的趣味单创作思路。</div>
+    </section>
+
+    <section class="panel ai-history-panel">
+      <div class="section-heading-row">
+        <h2>历史分析报告</h2>
+        <span class="micro-copy">最近 20 条</span>
+      </div>
+      <div id="ai-history-list" class="ai-history-list">
+        {% if not analysis_logs %}
+        <p class="empty-cell compact-empty">暂无历史分析。完成一次 AI 分析后，这里会生成可回看的报告。</p>
+        {% endif %}
+        {% for log in analysis_logs %}
+        <a class="ai-history-row" href="/ai-analysis/reports/{{ log.id }}" target="_blank">
+          <span>
+            <strong>报告 #{{ log.id }} · {{ log.image_count }} 张图片</strong>
+            <small>{{ format_beijing_time(log.created_at) }} / {{ log.model }}{% if log.user_prompt %} / {{ log.user_prompt }}{% endif %}</small>
+          </span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="ai-image-dialog" class="media-preview-dialog ai-image-dialog">
+  <form method="dialog">
+    <button class="secondary" type="submit">关闭</button>
+  </form>
+  <img alt="趣味单大图预览">
+  <p></p>
+</dialog>
+<script>
+  const keyForm = document.querySelector("#ai-key-form");
+  const keyInput = document.querySelector("#ai-api-key");
+  const keyState = document.querySelector("#ai-key-state");
+  const keyMessage = document.querySelector("#ai-key-message");
+  const analysisForm = document.querySelector("#ai-analysis-form");
+  const analyzeButton = document.querySelector("#ai-analyze-button");
+  const userPromptInput = document.querySelector("#ai-user-prompt");
+  const reportButton = document.querySelector("#ai-report-button");
+  const resultBox = document.querySelector("#ai-result");
+  const resultMeta = document.querySelector("#ai-result-meta");
+  const imageDialog = document.querySelector("#ai-image-dialog");
+  const imageDialogImage = imageDialog?.querySelector("img");
+  const imageDialogTitle = imageDialog?.querySelector("p");
+  const selectAll = document.querySelector("#ai-select-all");
+  const historyList = document.querySelector("#ai-history-list");
+  const taskBoxes = Array.from(document.querySelectorAll("input[name='task_ids']"));
+  const SESSION_KEY = "kook_ai_bailian_api_key";
+  const MAX_SELECT_IMAGES = 5;
+  let latestAnalysisText = "";
+  let latestUserPrompt = "";
+  let latestReportUrl = "";
+
+  function setKeyStatus(status, message) {
+    keyState.textContent = status;
+    keyMessage.textContent = message || "";
+  }
+
+  function currentApiKey() {
+    return keyInput.value.trim() || sessionStorage.getItem(SESSION_KEY) || "";
+  }
+
+  function syncSelectAll() {
+    if (!selectAll) return;
+    const checked = taskBoxes.filter((box) => box.checked).length;
+    selectAll.checked = taskBoxes.length > 0 && checked === taskBoxes.length;
+    selectAll.indeterminate = checked > 0 && checked < taskBoxes.length;
+  }
+
+  function imageCountForBox(box) {
+    const row = box.closest(".ai-task-row");
+    return row?.querySelectorAll(".ai-media-thumb").length || 0;
+  }
+
+  function selectedImageCount() {
+    return taskBoxes.filter((box) => box.checked).reduce((total, box) => total + imageCountForBox(box), 0);
+  }
+
+  function enforceSelectionLimit(changedBox) {
+    const total = selectedImageCount();
+    if (total <= MAX_SELECT_IMAGES) return true;
+    if (changedBox) changedBox.checked = false;
+    resultMeta.textContent = `最多选择 ${MAX_SELECT_IMAGES} 张图片，请减少任务或选择图片数更少的任务。`;
+    syncSelectAll();
+    return false;
+  }
+
+  function syncTaskPreview(box) {
+    const row = box.closest(".ai-task-row");
+    const details = row?.querySelector(".ai-task-media");
+    if (details && box.checked) details.open = true;
+  }
+
+  function renderAnalysis(text) {
+    const escaped = String(text || "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[char]));
+    resultBox.classList.remove("empty-cell", "compact-empty");
+    resultBox.innerHTML = escaped
+      .replace(/^### (.*)$/gm, "<h3>$1</h3>")
+      .replace(/^## (.*)$/gm, "<h3>$1</h3>")
+      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+      .replace(/\n/g, "<br>");
+  }
+
+  function selectedImages() {
+    return taskBoxes.filter((box) => box.checked).flatMap((box) => {
+      const row = box.closest(".ai-task-row");
+      return Array.from(row?.querySelectorAll(".ai-media-thumb") || []).map((link, index) => ({
+        src: new URL(link.getAttribute("href") || link.querySelector("img")?.src || "", window.location.origin).href,
+        title: link.dataset.title || link.querySelector("img")?.alt || `图片 ${index + 1}`,
+      }));
+    });
+  }
+
+  function markdownToHtml(text) {
+    const escaped = String(text || "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[char]));
+    return escaped
+      .replace(/^# (.*)$/gm, "<h1>$1</h1>")
+      .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+      .replace(/^### (.*)$/gm, "<h3>$1</h3>")
+      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+      .replace(/\n/g, "<br>");
+  }
+
+  function imageAnalysisFor(text, index) {
+    const pattern = new RegExp(`(?:^|\\n)## 图片 ${index}[^\\n]*\\n([\\s\\S]*?)(?=\\n## 图片 ${index + 1}|\\n## 横向归纳|\\n## 新玩法方案|\\n## 执行清单|$)`);
+    const match = String(text || "").match(pattern);
+    return match ? match[1].trim() : "本图对应的拆解未能单独定位，请参考下方完整分析。";
+  }
+
+  function buildReportHtml() {
+    const images = selectedImages();
+    const imageSections = images.map((image, index) => `
+      <section class="image-card">
+        <img src="${image.src}" alt="${image.title}">
+        <div class="image-copy">
+          <h2>图片 ${index + 1}｜${image.title}</h2>
+          <div>${markdownToHtml(imageAnalysisFor(latestAnalysisText, index + 1))}</div>
+        </div>
+      </section>
+    `).join("");
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>趣味单 AI 分析报告</title>
+  <style>
+    body{margin:0;background:#f5f7f9;color:#111827;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Arial,sans-serif;line-height:1.7}
+    header{padding:36px 6vw 22px;background:#111923;color:#fff}
+    header h1{margin:0 0 8px;font-size:30px}
+    header p{margin:0;color:#cbd5e1}
+    main{padding:26px 6vw 90px}
+    .image-card{display:grid;grid-template-columns:minmax(240px,360px) minmax(0,1fr);gap:22px;margin:0 0 22px;padding:18px;background:#fff;border:1px solid #dde3ea;border-radius:8px}
+    .image-card img{width:100%;border-radius:6px;border:1px solid #dde3ea}
+    .image-copy h2,.full-analysis h2{margin:0 0 10px;font-size:20px}
+    .full-analysis{margin-top:26px;padding:22px;background:#fff;border:1px solid #dde3ea;border-radius:8px}
+    .fab{position:fixed;right:24px;bottom:24px;width:58px;height:58px;border:0;border-radius:50%;background:#0a9a35;color:#fff;font-size:24px;box-shadow:0 12px 28px rgb(0 0 0 / 22%);cursor:pointer}
+    .chat{position:fixed;right:24px;bottom:92px;width:min(420px,calc(100vw - 48px));max-height:70vh;display:none;grid-template-rows:auto 1fr auto;background:#fff;border:1px solid #dde3ea;border-radius:8px;box-shadow:0 18px 44px rgb(0 0 0 / 18%);overflow:hidden}
+    .chat.open{display:grid}
+    .chat header{padding:14px 16px;background:#111923}
+    .chat-log{padding:14px;overflow:auto}
+    .chat-log p{margin:0 0 12px}
+    .chat form{display:grid;grid-template-columns:1fr auto;gap:8px;padding:12px;border-top:1px solid #dde3ea}
+    .chat input{min-height:40px;border:1px solid #dde3ea;border-radius:6px;padding:0 10px}
+    .chat button{border:0;border-radius:6px;background:#0a9a35;color:#fff;padding:0 14px}
+    @media (max-width:760px){.image-card{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header><h1>趣味单 AI 分析报告</h1><p>由选中图片生成；先逐图拆解，再给出新玩法方案。</p></header>
+  <main>
+    ${imageSections}
+    <section class="full-analysis"><h2>完整分析与新玩法</h2>${markdownToHtml(latestAnalysisText)}</section>
+  </main>
+  <button class="fab" id="chatToggle" type="button">问</button>
+  <aside class="chat" id="chatPanel">
+    <header><h2 style="margin:0;font-size:18px">继续追问</h2></header>
+    <div class="chat-log" id="chatLog"><p>可以继续问：如何改价格、如何做海报、如何把玩法细化成 SOP。</p></div>
+    <form id="chatForm"><input id="chatInput" placeholder="输入追问"><button type="submit">发送</button></form>
+  </aside>
+  <script>
+    const context = ${JSON.stringify(latestAnalysisText)};
+    const userPrompt = ${JSON.stringify(latestUserPrompt)};
+    const chatPanel = document.querySelector("#chatPanel");
+    const chatLog = document.querySelector("#chatLog");
+    document.querySelector("#chatToggle").onclick = () => chatPanel.classList.toggle("open");
+    function append(role, text){ const p=document.createElement("p"); p.innerHTML="<strong>"+role+"：</strong>"+String(text).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\\n/g,"<br>"); chatLog.appendChild(p); chatLog.scrollTop=chatLog.scrollHeight; return p; }
+    document.querySelector("#chatForm").onsubmit = async (event) => {
+      event.preventDefault();
+      const input = document.querySelector("#chatInput");
+      const question = input.value.trim();
+      if(!question) return;
+      input.value = "";
+      append("你", question);
+      const answer = append("AI", "");
+      const apiKey = sessionStorage.getItem("kook_ai_bailian_api_key") || "";
+      if(!apiKey){ answer.innerHTML="<strong>AI：</strong>请回到 AI 分析页面重新输入 API Key。"; return; }
+      const response = await fetch("/api/ai-analysis/chat", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({api_key:apiKey, context, question, user_prompt:userPrompt})});
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "", text = "";
+      while(true){
+        const {value, done} = await reader.read();
+        if(done) break;
+        buffer += decoder.decode(value, {stream:true});
+        const events = buffer.split("\\n\\n");
+        buffer = events.pop() || "";
+        for(const eventText of events){
+          const line = eventText.split("\\n").find((item)=>item.startsWith("data: "));
+          if(!line) continue;
+          const data = JSON.parse(line.slice(6));
+          if(data.type === "delta"){ text += data.text || ""; answer.innerHTML="<strong>AI：</strong>"+text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\\n/g,"<br>"); }
+          if(data.type === "error"){ answer.innerHTML="<strong>AI：</strong>"+data.message; }
+        }
+      }
+    };
+  <\/script>
+</body>
+</html>`;
+  }
+
+  function openReport() {
+    if (latestReportUrl) {
+      window.open(latestReportUrl, "_blank", "noopener");
+      return;
+    }
+    if (!latestAnalysisText) return;
+    const blob = new Blob([buildReportHtml()], { type: "text/html;charset=utf-8" });
+    window.open(URL.createObjectURL(blob), "_blank", "noopener");
+  }
+
+  function prependHistoryReport(reportId, imageCount) {
+    if (!historyList || !reportId) return;
+    historyList.querySelector(".empty-cell")?.remove();
+    const link = document.createElement("a");
+    link.className = "ai-history-row";
+    link.href = `/ai-analysis/reports/${reportId}`;
+    link.target = "_blank";
+    link.innerHTML = `
+      <span>
+        <strong>报告 #${reportId} · ${imageCount || selectedImageCount()} 张图片</strong>
+        <small>刚刚 / {{ model_name }}${latestUserPrompt ? ` / ${latestUserPrompt}` : ""}</small>
+      </span>
+    `;
+    historyList.prepend(link);
+  }
+
+  const savedKey = sessionStorage.getItem(SESSION_KEY);
+  if (savedKey) {
+    keyInput.value = savedKey;
+    setKeyStatus("已读取", "已读取当前浏览器会话中的 Key，可直接分析或重新校验。");
+  }
+
+  selectAll?.addEventListener("change", () => {
+    let used = 0;
+    taskBoxes.forEach((box) => {
+      const count = imageCountForBox(box);
+      box.checked = Boolean(selectAll.checked && used + count <= MAX_SELECT_IMAGES);
+      if (box.checked) used += count;
+      syncTaskPreview(box);
+    });
+    if (selectAll.checked && used < taskBoxes.reduce((total, box) => total + imageCountForBox(box), 0)) {
+      resultMeta.textContent = `最多选择 ${MAX_SELECT_IMAGES} 张图片，已自动选取前 ${used} 张。`;
+    }
+    syncSelectAll();
+  });
+  taskBoxes.forEach((box) => box.addEventListener("change", () => {
+    if (box.checked && !enforceSelectionLimit(box)) return;
+    syncSelectAll();
+    syncTaskPreview(box);
+  }));
+  syncSelectAll();
+  reportButton?.addEventListener("click", openReport);
+  document.querySelectorAll(".ai-media-thumb").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (!imageDialog || !imageDialogImage || !imageDialogTitle) return;
+      imageDialogImage.src = link.getAttribute("href") || "";
+      imageDialogTitle.textContent = link.dataset.title || link.querySelector("img")?.alt || "";
+      imageDialog.showModal();
+    });
+  });
+
+  keyForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const apiKey = keyInput.value.trim();
+    if (!apiKey) {
+      setKeyStatus("未校验", "请先输入 API Key。");
+      return;
+    }
+    setKeyStatus("校验中", "正在连接百炼平台...");
+    try {
+      const response = await fetch("/api/ai-analysis/validate-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ api_key: apiKey }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Key 校验失败");
+      sessionStorage.setItem(SESSION_KEY, apiKey);
+      setKeyStatus("已校验", `模型 ${data.model || "{{ model_name }}"} 可用。`);
+    } catch (error) {
+      sessionStorage.removeItem(SESSION_KEY);
+      setKeyStatus("校验失败", error.message || "Key 校验失败");
+    }
+  });
+
+  analysisForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const apiKey = currentApiKey();
+    const taskIds = taskBoxes.filter((box) => box.checked).map((box) => Number(box.value));
+    if (!apiKey) {
+      setKeyStatus("未校验", "请先输入并校验 API Key。");
+      return;
+    }
+    if (!taskIds.length) {
+      resultMeta.textContent = "请至少选择一个任务";
+      return;
+    }
+    const imageTotal = selectedImageCount();
+    if (imageTotal > MAX_SELECT_IMAGES) {
+      resultMeta.textContent = `最多选择 ${MAX_SELECT_IMAGES} 张图片，当前已选择 ${imageTotal} 张。`;
+      return;
+    }
+    analyzeButton.disabled = true;
+    resultMeta.textContent = "AI 正在分析图片...";
+    resultBox.className = "ai-result empty-cell compact-empty";
+    resultBox.textContent = "正在连接百炼，结果会在这里流式输出。";
+    if (reportButton) reportButton.hidden = true;
+    let receivedText = "";
+    latestAnalysisText = "";
+    latestUserPrompt = userPromptInput?.value.trim() || "";
+    latestReportUrl = "";
+    try {
+      const response = await fetch("/api/ai-analysis/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ api_key: apiKey, task_ids: taskIds, user_prompt: latestUserPrompt }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || "AI 分析失败");
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const eventText of events) {
+          const dataLine = eventText.split("\n").find((line) => line.startsWith("data: "));
+          if (!dataLine) continue;
+          const eventData = JSON.parse(dataLine.slice(6));
+          if (eventData.type === "meta") {
+            resultMeta.textContent = `模型 ${eventData.model}，正在分析 ${eventData.image_count} 张图片${eventData.truncated ? "（已按当前上限截取）" : ""}`;
+          } else if (eventData.type === "delta") {
+            receivedText += eventData.text || "";
+            latestAnalysisText = receivedText;
+            renderAnalysis(receivedText);
+            resultMeta.textContent = "AI 正在流式输出...";
+          } else if (eventData.type === "error") {
+            throw new Error(eventData.message || "AI 分析失败");
+          } else if (eventData.type === "done") {
+            if (eventData.report_id) {
+              latestReportUrl = `/ai-analysis/reports/${eventData.report_id}`;
+              prependHistoryReport(eventData.report_id, eventData.image_count);
+            }
+            if (eventData.finish_reason === "length") {
+              resultMeta.textContent = "分析已到达输出上限，请减少图片后重新分析";
+            } else {
+              resultMeta.textContent = "分析完成";
+            }
+            if (reportButton && receivedText) reportButton.hidden = false;
+          }
+        }
+      }
+      if (!receivedText) {
+        resultMeta.textContent = "分析完成";
+        resultBox.className = "ai-result empty-cell compact-empty";
+        resultBox.textContent = "AI 没有返回可显示的文本，请换一组图片再试。";
+      }
+    } catch (error) {
+      resultMeta.textContent = "分析失败";
+      resultBox.className = "ai-result empty-cell compact-empty";
+      resultBox.textContent = error.message || "AI 分析失败，请稍后重试。";
+    } finally {
+      analyzeButton.disabled = false;
+    }
+  });
+</script>
+{% endblock %}
