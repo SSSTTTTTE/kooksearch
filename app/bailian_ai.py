@@ -9,7 +9,7 @@ import httpx
 
 BAILIAN_COMPATIBLE_CHAT_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 AI_ANALYSIS_MODEL = "qwen3.5-omni-plus"
-MAX_ANALYSIS_IMAGES = 5
+MAX_ANALYSIS_IMAGES = 10
 
 
 class BailianAIError(Exception):
@@ -76,9 +76,10 @@ def _image_data_url(path: Path, content_type: Optional[str] = None) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def _analysis_instruction(user_prompt: str = "") -> str:
+def _analysis_instruction(user_prompt: str = "", idea_count: int = 5) -> str:
     extra = user_prompt.strip()
     extra_text = f"\n\n用户本次额外要求：\n{extra}" if extra else ""
+    cleaned_idea_count = max(1, min(int(idea_count or 5), 10))
     return (
         "你是资深趣味单策划与陪玩产品分析师。你正在分析一组趣味单图片，目标不是泛泛总结，"
         "而是先逐张图片还原玩法，再基于玩法、价格、门槛、奖励、风险和视觉包装生成新的详尽玩法方案。\n\n"
@@ -93,7 +94,7 @@ def _analysis_instruction(user_prompt: str = "") -> str:
         "## 横向归纳｜已有玩法规律\n"
         "归纳这些趣味单在玩法机制、价格设计、付费动机、情绪价值、风险控制、素材风格上的共同规律。\n"
         "## 新玩法方案｜可直接落地\n"
-        "生成 3 到 5 个新的趣味单玩法。每个玩法必须非常详尽，包含：玩法标题、核心卖点、适用游戏/场景、"
+        f"生成 {cleaned_idea_count} 个新的趣味单玩法。每个玩法必须非常详尽，包含：玩法标题、核心卖点、适用游戏/场景、"
         "目标用户、详细规则、分阶段流程、计价建议、加价项、奖励/惩罚、所需素材、海报文案、客服解释话术、"
         "风控边界、可替换变量、为什么它比原玩法更有新鲜感。\n"
         "## 执行清单｜制作下一批趣味单\n"
@@ -105,7 +106,13 @@ def _analysis_instruction(user_prompt: str = "") -> str:
     )
 
 
-def _build_analysis_payload(media_rows: Iterable[Any], user_prompt: str = "") -> tuple[dict[str, Any], int, bool]:
+def _build_analysis_payload(
+    media_rows: Iterable[Any],
+    user_prompt: str = "",
+    *,
+    idea_count: int = 5,
+    max_output_tokens: int = 12000,
+) -> tuple[dict[str, Any], int, bool]:
     selected = []
     for row in media_rows:
         path = Path(str(row["file_path"]))
@@ -120,7 +127,7 @@ def _build_analysis_payload(media_rows: Iterable[Any], user_prompt: str = "") ->
     content: list[dict[str, Any]] = [
         {
             "type": "text",
-            "text": _analysis_instruction(user_prompt),
+            "text": _analysis_instruction(user_prompt, idea_count),
         }
     ]
     for index, row in enumerate(selected, start=1):
@@ -139,13 +146,25 @@ def _build_analysis_payload(media_rows: Iterable[Any], user_prompt: str = "") ->
         "model": AI_ANALYSIS_MODEL,
         "messages": [{"role": "user", "content": content}],
         "temperature": 0.75,
-        "max_tokens": 12000,
+        "max_tokens": max(1000, min(int(max_output_tokens or 12000), 24000)),
     }
     return payload, len(selected), False
 
 
-def analyze_fun_order_images(api_key: str, media_rows: Iterable[Any], user_prompt: str = "") -> dict[str, Any]:
-    payload, image_count, truncated = _build_analysis_payload(media_rows, user_prompt)
+def analyze_fun_order_images(
+    api_key: str,
+    media_rows: Iterable[Any],
+    user_prompt: str = "",
+    *,
+    idea_count: int = 5,
+    max_output_tokens: int = 12000,
+) -> dict[str, Any]:
+    payload, image_count, truncated = _build_analysis_payload(
+        media_rows,
+        user_prompt,
+        idea_count=idea_count,
+        max_output_tokens=max_output_tokens,
+    )
     data = _post_chat_completion(api_key, payload, timeout=180)
     try:
         text = str(data["choices"][0]["message"]["content"]).strip()
@@ -159,8 +178,20 @@ def analyze_fun_order_images(api_key: str, media_rows: Iterable[Any], user_promp
     }
 
 
-def stream_fun_order_analysis(api_key: str, media_rows: Iterable[Any], user_prompt: str = ""):
-    payload, image_count, truncated = _build_analysis_payload(media_rows, user_prompt)
+def stream_fun_order_analysis(
+    api_key: str,
+    media_rows: Iterable[Any],
+    user_prompt: str = "",
+    *,
+    idea_count: int = 5,
+    max_output_tokens: int = 12000,
+):
+    payload, image_count, truncated = _build_analysis_payload(
+        media_rows,
+        user_prompt,
+        idea_count=idea_count,
+        max_output_tokens=max_output_tokens,
+    )
     payload["stream"] = True
     yield {"type": "meta", "model": AI_ANALYSIS_MODEL, "image_count": image_count, "truncated": truncated}
     try:

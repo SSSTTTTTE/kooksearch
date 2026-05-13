@@ -6,8 +6,6 @@
     <button class="menu-button" aria-label="展开菜单">☰</button>
     <nav aria-label="主导航">
       <a href="/dashboard">总览</a>
-      <a href="/dashboard#tasks">抓取任务</a>
-      <a href="/dashboard#results">素材结果</a>
       <a href="/dashboard#discovery">服务器搜索</a>
       <a class="active" href="/ai-analysis">AI 分析</a>
       <a href="/kook/auth">KOOK 授权</a>
@@ -37,13 +35,18 @@
     <section class="ai-analysis-grid">
       <article class="panel ai-key-panel">
         <div class="panel-title">
-          <h2>百炼 API Key</h2>
+          <h2>模型配置</h2>
           <span id="ai-key-state" class="task-builder-status">未校验</span>
         </div>
         <form id="ai-key-form" class="quick-form ai-key-form" autocomplete="off">
           <label>API Key<input id="ai-api-key" name="api_key" type="password" placeholder="sk-..." autocomplete="off"></label>
           <button type="submit">确定</button>
         </form>
+        <div class="ai-config-grid">
+          <label>要生成的趣味单数量<input id="ai-idea-count" type="number" min="1" max="10" value="5"></label>
+          <label>选择图片数<input id="ai-image-limit" type="number" min="1" max="10" value="5"></label>
+          <label>模型输出上限（tokens）<input id="ai-output-limit" type="number" min="1000" max="24000" step="500" value="12000"></label>
+        </div>
         <p class="micro-copy">Key 只保存在当前浏览器会话中，刷新后仍可继续使用；重新登录后需要再次输入。</p>
         <p id="ai-key-message" class="micro-copy"></p>
       </article>
@@ -56,7 +59,7 @@
             <span>全选</span>
           </label>
         </div>
-        <p class="micro-copy">为保证报告完整，一次最多分析 5 张图片；图片较多的任务请单独分析或减少选择。</p>
+        <p class="micro-copy">为保证报告完整，一次最多分析 10 张图片；可在左侧模型配置中调整本次选择图片数。</p>
         <form id="ai-analysis-form">
           <div class="ai-task-list">
             {% if not tasks %}
@@ -75,10 +78,13 @@
                 <summary>查看 {{ task.downloaded_count }} 张图片</summary>
                 <div class="ai-media-strip">
                   {% for asset in task_media.get(task.id, []) %}
-                  <a class="ai-media-thumb" href="/api/tasks/{{ task.id }}/media/{{ asset.id }}" target="_blank" data-title="{{ asset.title or asset.file_name }}" aria-label="打开 {{ asset.file_name }}">
+                  <div class="ai-media-thumb" role="button" tabindex="0" data-src="/api/tasks/{{ task.id }}/media/{{ asset.id }}" data-title="{{ asset.title or asset.file_name }}" data-media-id="{{ asset.id }}" aria-label="打开 {{ asset.file_name }}">
                     <img src="/api/tasks/{{ task.id }}/media/{{ asset.id }}" alt="{{ asset.title or asset.file_name }}">
                     <span>{{ loop.index }}</span>
-                  </a>
+                    <label class="ai-media-check" aria-label="选择图片 {{ loop.index }}">
+                      <input type="checkbox" name="media_ids" value="{{ asset.id }}">
+                    </label>
+                  </div>
                   {% endfor %}
                 </div>
               </details>
@@ -86,7 +92,7 @@
             {% endfor %}
           </div>
           <div class="ai-action-row">
-            <label>用户提示词<input id="ai-user-prompt" name="user_prompt" placeholder="例如：更偏三角洲、价格要适合低客单、玩法要刺激但好执行"></label>
+            <label>用户提示词<input id="ai-user-prompt" name="user_prompt" maxlength="200" placeholder="例如：更偏三角洲、价格要适合低客单、玩法要刺激但好执行"></label>
             <button id="ai-analyze-button" type="submit">AI 智能分析</button>
           </div>
         </form>
@@ -114,12 +120,15 @@
         <p class="empty-cell compact-empty">暂无历史分析。完成一次 AI 分析后，这里会生成可回看的报告。</p>
         {% endif %}
         {% for log in analysis_logs %}
-        <a class="ai-history-row" href="/ai-analysis/reports/{{ log.id }}" target="_blank">
-          <span>
+        <div class="ai-history-row" data-report-id="{{ log.id }}">
+          <a href="/ai-analysis/reports/{{ log.id }}" target="_blank">
+            <span>
             <strong>报告 #{{ log.id }} · {{ log.image_count }} 张图片</strong>
             <small>{{ format_beijing_time(log.created_at) }} / {{ log.model }}{% if log.user_prompt %} / {{ log.user_prompt }}{% endif %}</small>
-          </span>
-        </a>
+            </span>
+          </a>
+          <button class="text-button ai-delete-report" type="button" data-delete-report="{{ log.id }}">删除</button>
+        </div>
         {% endfor %}
       </div>
     </section>
@@ -129,6 +138,11 @@
   <form method="dialog">
     <button class="secondary" type="submit">关闭</button>
   </form>
+  <div class="image-dialog-tools">
+    <button class="secondary compact-button" type="button" data-zoom-out>缩小</button>
+    <button class="secondary compact-button" type="button" data-zoom-reset>100%</button>
+    <button class="secondary compact-button" type="button" data-zoom-in>放大</button>
+  </div>
   <img alt="趣味单大图预览">
   <p></p>
 </dialog>
@@ -140,6 +154,9 @@
   const analysisForm = document.querySelector("#ai-analysis-form");
   const analyzeButton = document.querySelector("#ai-analyze-button");
   const userPromptInput = document.querySelector("#ai-user-prompt");
+  const ideaCountInput = document.querySelector("#ai-idea-count");
+  const imageLimitInput = document.querySelector("#ai-image-limit");
+  const outputLimitInput = document.querySelector("#ai-output-limit");
   const reportButton = document.querySelector("#ai-report-button");
   const resultBox = document.querySelector("#ai-result");
   const resultMeta = document.querySelector("#ai-result-meta");
@@ -149,8 +166,9 @@
   const selectAll = document.querySelector("#ai-select-all");
   const historyList = document.querySelector("#ai-history-list");
   const taskBoxes = Array.from(document.querySelectorAll("input[name='task_ids']"));
+  const mediaBoxes = Array.from(document.querySelectorAll("input[name='media_ids']"));
   const SESSION_KEY = "kook_ai_bailian_api_key";
-  const MAX_SELECT_IMAGES = 5;
+  const MAX_SELECT_IMAGES = 10;
   let latestAnalysisText = "";
   let latestUserPrompt = "";
   let latestReportUrl = "";
@@ -177,14 +195,19 @@
   }
 
   function selectedImageCount() {
-    return taskBoxes.filter((box) => box.checked).reduce((total, box) => total + imageCountForBox(box), 0);
+    return mediaBoxes.filter((box) => box.checked).length;
+  }
+
+  function currentImageLimit() {
+    return Math.max(1, Math.min(parseInt(imageLimitInput?.value || "5", 10) || 5, MAX_SELECT_IMAGES));
   }
 
   function enforceSelectionLimit(changedBox) {
     const total = selectedImageCount();
-    if (total <= MAX_SELECT_IMAGES) return true;
+    const limit = currentImageLimit();
+    if (total <= limit) return true;
     if (changedBox) changedBox.checked = false;
-    resultMeta.textContent = `最多选择 ${MAX_SELECT_IMAGES} 张图片，请减少任务或选择图片数更少的任务。`;
+    resultMeta.textContent = `最多选择 ${limit} 张图片，请减少任务或选择图片数更少的任务。`;
     syncSelectAll();
     return false;
   }
@@ -195,7 +218,7 @@
     if (details && box.checked) details.open = true;
   }
 
-  function renderAnalysis(text) {
+  function formatMarkdown(text) {
     const escaped = String(text || "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;",
       "<": "&lt;",
@@ -203,38 +226,69 @@
       '"': "&quot;",
       "'": "&#39;",
     }[char]));
-    resultBox.classList.remove("empty-cell", "compact-empty");
-    resultBox.innerHTML = escaped
-      .replace(/^### (.*)$/gm, "<h3>$1</h3>")
-      .replace(/^## (.*)$/gm, "<h3>$1</h3>")
+    const inline = (value) => value
       .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\n/g, "<br>");
+      .replace(/\*(.*?)\*/g, "<em>$1</em>");
+    const lines = escaped.split(/\n/);
+    const blocks = [];
+    let paragraph = [];
+    let list = [];
+    const flushParagraph = () => {
+      if (!paragraph.length) return;
+      blocks.push(`<p>${inline(paragraph.join("<br>"))}</p>`);
+      paragraph = [];
+    };
+    const flushList = () => {
+      if (!list.length) return;
+      blocks.push(`<ul>${list.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`);
+      list = [];
+    };
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        flushParagraph();
+        flushList();
+        continue;
+      }
+      const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
+      if (heading) {
+        flushParagraph();
+        flushList();
+        const level = Math.min(3, heading[1].length);
+        blocks.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+        continue;
+      }
+      const listItem = trimmed.match(/^[-*]\s+(.+)$/) || trimmed.match(/^\d+[.、]\s+(.+)$/);
+      if (listItem) {
+        flushParagraph();
+        list.push(listItem[1]);
+        continue;
+      }
+      flushList();
+      paragraph.push(trimmed);
+    }
+    flushParagraph();
+    flushList();
+    return blocks.join("");
+  }
+
+  function renderAnalysis(text) {
+    resultBox.classList.remove("empty-cell", "compact-empty");
+    resultBox.innerHTML = formatMarkdown(text);
   }
 
   function selectedImages() {
-    return taskBoxes.filter((box) => box.checked).flatMap((box) => {
-      const row = box.closest(".ai-task-row");
-      return Array.from(row?.querySelectorAll(".ai-media-thumb") || []).map((link, index) => ({
-        src: new URL(link.getAttribute("href") || link.querySelector("img")?.src || "", window.location.origin).href,
+    return mediaBoxes.filter((box) => box.checked).map((box, index) => {
+      const link = box.closest(".ai-media-thumb");
+      return {
+        src: new URL(link.dataset.src || link.querySelector("img")?.src || "", window.location.origin).href,
         title: link.dataset.title || link.querySelector("img")?.alt || `图片 ${index + 1}`,
-      }));
+      };
     });
   }
 
   function markdownToHtml(text) {
-    const escaped = String(text || "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    }[char]));
-    return escaped
-      .replace(/^# (.*)$/gm, "<h1>$1</h1>")
-      .replace(/^## (.*)$/gm, "<h2>$1</h2>")
-      .replace(/^### (.*)$/gm, "<h3>$1</h3>")
-      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-      .replace(/\n/g, "<br>");
+    return formatMarkdown(text);
   }
 
   function imageAnalysisFor(text, index) {
@@ -348,17 +402,19 @@
   function prependHistoryReport(reportId, imageCount) {
     if (!historyList || !reportId) return;
     historyList.querySelector(".empty-cell")?.remove();
-    const link = document.createElement("a");
-    link.className = "ai-history-row";
-    link.href = `/ai-analysis/reports/${reportId}`;
-    link.target = "_blank";
-    link.innerHTML = `
-      <span>
-        <strong>报告 #${reportId} · ${imageCount || selectedImageCount()} 张图片</strong>
-        <small>刚刚 / {{ model_name }}${latestUserPrompt ? ` / ${latestUserPrompt}` : ""}</small>
-      </span>
+    const row = document.createElement("div");
+    row.className = "ai-history-row";
+    row.dataset.reportId = String(reportId);
+    row.innerHTML = `
+      <a href="/ai-analysis/reports/${reportId}" target="_blank">
+        <span>
+          <strong>报告 #${reportId} · ${imageCount || selectedImageCount()} 张图片</strong>
+          <small>刚刚 / {{ model_name }}${latestUserPrompt ? ` / ${latestUserPrompt}` : ""}</small>
+        </span>
+      </a>
+      <button class="text-button ai-delete-report" type="button" data-delete-report="${reportId}">删除</button>
     `;
-    historyList.prepend(link);
+    historyList.prepend(row);
   }
 
   const savedKey = sessionStorage.getItem(SESSION_KEY);
@@ -369,32 +425,118 @@
 
   selectAll?.addEventListener("change", () => {
     let used = 0;
+    const limit = currentImageLimit();
+    mediaBoxes.forEach((box) => {
+      box.checked = Boolean(selectAll.checked && used < limit);
+      if (box.checked) used += 1;
+    });
     taskBoxes.forEach((box) => {
-      const count = imageCountForBox(box);
-      box.checked = Boolean(selectAll.checked && used + count <= MAX_SELECT_IMAGES);
-      if (box.checked) used += count;
+      const row = box.closest(".ai-task-row");
+      box.checked = Boolean(row?.querySelector("input[name='media_ids']:checked"));
       syncTaskPreview(box);
     });
-    if (selectAll.checked && used < taskBoxes.reduce((total, box) => total + imageCountForBox(box), 0)) {
-      resultMeta.textContent = `最多选择 ${MAX_SELECT_IMAGES} 张图片，已自动选取前 ${used} 张。`;
+    if (selectAll.checked && used < mediaBoxes.length) {
+      resultMeta.textContent = `最多选择 ${limit} 张图片，已自动选取前 ${used} 张。`;
     }
     syncSelectAll();
   });
   taskBoxes.forEach((box) => box.addEventListener("change", () => {
-    if (box.checked && !enforceSelectionLimit(box)) return;
+    const row = box.closest(".ai-task-row");
+    const rowMediaBoxes = Array.from(row?.querySelectorAll("input[name='media_ids']") || []);
+    if (box.checked) {
+      for (const mediaBox of rowMediaBoxes) {
+        if (!mediaBox.checked) {
+          mediaBox.checked = true;
+          if (!enforceSelectionLimit(mediaBox)) break;
+        }
+      }
+    } else {
+      rowMediaBoxes.forEach((mediaBox) => {
+        mediaBox.checked = false;
+      });
+    }
     syncSelectAll();
     syncTaskPreview(box);
   }));
+  mediaBoxes.forEach((box) => box.addEventListener("change", () => {
+    if (box.checked && !enforceSelectionLimit(box)) return;
+    const row = box.closest(".ai-task-row");
+    const taskBox = row?.querySelector("input[name='task_ids']");
+    if (taskBox) taskBox.checked = Boolean(row.querySelector("input[name='media_ids']:checked"));
+    syncSelectAll();
+  }));
+  imageLimitInput?.addEventListener("input", () => {
+    while (selectedImageCount() > currentImageLimit()) {
+      const last = mediaBoxes.filter((box) => box.checked).pop();
+      if (!last) break;
+      last.checked = false;
+    }
+    taskBoxes.forEach((box) => {
+      const row = box.closest(".ai-task-row");
+      box.checked = Boolean(row?.querySelector("input[name='media_ids']:checked"));
+    });
+    syncSelectAll();
+  });
   syncSelectAll();
   reportButton?.addEventListener("click", openReport);
+  let previewScale = 1;
+  function applyPreviewScale() {
+    if (!imageDialogImage) return;
+    imageDialogImage.style.transform = `scale(${previewScale})`;
+    imageDialogImage.style.transformOrigin = "center center";
+  }
+  imageDialog?.querySelector("[data-zoom-in]")?.addEventListener("click", () => {
+    previewScale = Math.min(4, previewScale + 0.25);
+    applyPreviewScale();
+  });
+  imageDialog?.querySelector("[data-zoom-out]")?.addEventListener("click", () => {
+    previewScale = Math.max(0.5, previewScale - 0.25);
+    applyPreviewScale();
+  });
+  imageDialog?.querySelector("[data-zoom-reset]")?.addEventListener("click", () => {
+    previewScale = 1;
+    applyPreviewScale();
+  });
+  imageDialogImage?.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    previewScale = Math.max(0.5, Math.min(4, previewScale + (event.deltaY < 0 ? 0.15 : -0.15)));
+    applyPreviewScale();
+  }, { passive: false });
   document.querySelectorAll(".ai-media-thumb").forEach((link) => {
     link.addEventListener("click", (event) => {
-      event.preventDefault();
+      if (event.target.closest(".ai-media-check")) return;
       if (!imageDialog || !imageDialogImage || !imageDialogTitle) return;
-      imageDialogImage.src = link.getAttribute("href") || "";
+      previewScale = 1;
+      imageDialogImage.src = link.dataset.src || "";
       imageDialogTitle.textContent = link.dataset.title || link.querySelector("img")?.alt || "";
+      applyPreviewScale();
       imageDialog.showModal();
     });
+    link.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.target.closest(".ai-media-check")) return;
+      event.preventDefault();
+      link.click();
+    });
+  });
+  historyList?.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-delete-report]");
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const reportId = button.dataset.deleteReport;
+    if (!reportId) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/ai-analysis/reports/${reportId}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("删除失败");
+      button.closest(".ai-history-row")?.remove();
+      if (!historyList.querySelector(".ai-history-row")) {
+        historyList.innerHTML = `<p class="empty-cell compact-empty">暂无历史分析。完成一次 AI 分析后，这里会生成可回看的报告。</p>`;
+      }
+    } catch {
+      button.disabled = false;
+    }
   });
 
   keyForm?.addEventListener("submit", async (event) => {
@@ -425,17 +567,18 @@
     event.preventDefault();
     const apiKey = currentApiKey();
     const taskIds = taskBoxes.filter((box) => box.checked).map((box) => Number(box.value));
+    const mediaIds = mediaBoxes.filter((box) => box.checked).map((box) => Number(box.value));
     if (!apiKey) {
       setKeyStatus("未校验", "请先输入并校验 API Key。");
       return;
     }
-    if (!taskIds.length) {
-      resultMeta.textContent = "请至少选择一个任务";
+    if (!mediaIds.length) {
+      resultMeta.textContent = "请至少选择一张图片";
       return;
     }
     const imageTotal = selectedImageCount();
-    if (imageTotal > MAX_SELECT_IMAGES) {
-      resultMeta.textContent = `最多选择 ${MAX_SELECT_IMAGES} 张图片，当前已选择 ${imageTotal} 张。`;
+    if (imageTotal > currentImageLimit()) {
+      resultMeta.textContent = `最多选择 ${currentImageLimit()} 张图片，当前已选择 ${imageTotal} 张。`;
       return;
     }
     analyzeButton.disabled = true;
@@ -451,7 +594,15 @@
       const response = await fetch("/api/ai-analysis/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ api_key: apiKey, task_ids: taskIds, user_prompt: latestUserPrompt }),
+        body: JSON.stringify({
+          api_key: apiKey,
+          task_ids: taskIds,
+          media_ids: mediaIds,
+          user_prompt: latestUserPrompt.slice(0, 200),
+          idea_count: Math.max(1, Math.min(parseInt(ideaCountInput?.value || "5", 10) || 5, 10)),
+          image_limit: currentImageLimit(),
+          max_output_tokens: Math.max(1000, Math.min(parseInt(outputLimitInput?.value || "12000", 10) || 12000, 24000)),
+        }),
       });
       if (!response.ok) {
         const data = await response.json();

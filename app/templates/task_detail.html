@@ -7,12 +7,14 @@
 {% endif %}
 <div class="app-shell">
   <aside class="sidebar">
-    <div class="sidebar-brand">KOOK</div>
+    <div class="sidebar-brand">KOOK<span>SEARCH</span></div>
+    <button class="menu-button" aria-label="展开菜单">☰</button>
     <nav aria-label="主导航">
-      <a href="/dashboard">仪表盘</a>
-      <a class="active" href="/tasks/{{ task.id }}">任务详情</a>
+      <a href="/dashboard">总览</a>
+      <a href="/dashboard#discovery">服务器搜索</a>
       <a href="/ai-analysis">AI 分析</a>
-      <a href="/kook/auth">凭证管理</a>
+      <a href="/kook/auth">KOOK 授权</a>
+      <a href="/dashboard#settings">设置</a>
     </nav>
     <div class="server-status">
       <span></span>

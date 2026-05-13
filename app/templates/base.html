@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ app_name }}</title>
-    <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ app_version }}-stitch-console">
+    <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ app_version }}-product-console-v9">
   </head>
   <body>
     {% block body %}{% endblock %}
@@ -22,7 +22,8 @@
           const sameHash = url.hash === currentHash;
           const dashboardRoot = currentPath === "/dashboard" && !currentHash && url.pathname === "/dashboard" && !url.hash;
           const authChild = currentPath.startsWith("/kook/auth") && url.pathname === "/kook/auth";
-          if ((samePath && sameHash) || dashboardRoot || authChild) {
+          const taskChild = currentPath.startsWith("/tasks/") && url.pathname === "/dashboard" && !url.hash;
+          if ((samePath && sameHash) || dashboardRoot || authChild || taskChild) {
             matched = link;
           }
         }
@@ -36,21 +37,56 @@
           }
         });
       }
+      window.syncSidebarNavState = syncSidebarNavState;
+
+      function syncSidebarCollapsedState() {
+        document.body.classList.toggle("sidebar-collapsed", sessionStorage.getItem("kook_sidebar_collapsed") === "1");
+      }
+
+      function scrollDashboardTarget(hash) {
+        if (window.location.pathname !== "/dashboard") return;
+        if (!hash) {
+          window.scrollTo({ top: 0, behavior: "auto" });
+          return;
+        }
+        const target = document.querySelector(hash);
+        if (!target) return;
+        const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - 18);
+        window.scrollTo({ top, behavior: "auto" });
+      }
 
       document.querySelectorAll(".menu-button").forEach((button) => {
         button.addEventListener("click", () => {
-          document.body.classList.toggle("sidebar-collapsed");
+          const collapsed = !document.body.classList.contains("sidebar-collapsed");
+          document.body.classList.toggle("sidebar-collapsed", collapsed);
+          sessionStorage.setItem("kook_sidebar_collapsed", collapsed ? "1" : "0");
         });
       });
 
       document.querySelectorAll(".sidebar nav a").forEach((link) => {
-        link.addEventListener("click", () => {
+        link.addEventListener("click", (event) => {
+          const url = new URL(link.getAttribute("href"), window.location.origin);
+          if (url.pathname === "/dashboard" && window.location.pathname === "/dashboard") {
+            event.preventDefault();
+            const next = `${url.pathname}${url.hash}`;
+            if (`${window.location.pathname}${window.location.hash}` !== next) {
+              window.history.pushState(null, "", next);
+            }
+            scrollDashboardTarget(url.hash);
+          }
           window.requestAnimationFrame(syncSidebarNavState);
         });
       });
 
-      window.addEventListener("hashchange", syncSidebarNavState);
-      window.addEventListener("popstate", syncSidebarNavState);
+      window.addEventListener("hashchange", () => {
+        scrollDashboardTarget(window.location.hash);
+        syncSidebarNavState();
+      });
+      window.addEventListener("popstate", () => {
+        scrollDashboardTarget(window.location.hash);
+        syncSidebarNavState();
+      });
+      syncSidebarCollapsedState();
       syncSidebarNavState();
     </script>
   </body>

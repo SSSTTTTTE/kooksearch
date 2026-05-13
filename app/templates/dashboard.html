@@ -11,8 +11,6 @@
     <button class="menu-button" aria-label="展开菜单">☰</button>
     <nav aria-label="主导航">
       <a class="active" href="/dashboard">总览</a>
-      <a href="/dashboard#tasks">抓取任务</a>
-      <a href="/dashboard#results">素材结果</a>
       <a href="/dashboard#discovery">服务器搜索</a>
       <a href="/ai-analysis">AI 分析</a>
       <a href="/kook/auth">KOOK 授权</a>
@@ -59,21 +57,33 @@
 
     <section class="overview-strip" aria-label="控制台概览">
       <article>
+        <span class="kpi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M8 7h8M8 12h8M8 17h5"/><rect x="5" y="3" width="14" height="18" rx="3"/></svg>
+        </span>
         <span>任务总数</span>
         <strong>{{ task_count }}</strong>
         <small>当前账号抓取记录</small>
       </article>
       <article>
+        <span class="kpi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="8"/><path d="M4 12h2M18 12h2"/></svg>
+        </span>
         <span>运行状态</span>
         <strong>{{ '活跃' if has_active_tasks else '待命' }}</strong>
         <small>{{ '队列正在更新' if has_active_tasks else '暂无运行任务' }}</small>
       </article>
       <article>
+        <span class="kpi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 9h8M8 13h5"/><path d="m15 16 2-2 2 2"/></svg>
+        </span>
         <span>最近素材</span>
         <strong>{{ recent_media_count }}</strong>
         <small>{{ recent_thread_count }} 个线程来源</small>
       </article>
       <article>
+        <span class="kpi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m9 12 2 2 4-5"/><path d="M12 3 5 6v5c0 4.4 2.8 8.3 7 10 4.2-1.7 7-5.6 7-10V6l-7-3Z"/></svg>
+        </span>
         <span>授权</span>
         <strong>{{ kook_status_label(kook_session.status) }}</strong>
         <small>{{ '可创建任务' if kook_session.status == 'active' else '需完成绑定' }}</small>
@@ -81,49 +91,25 @@
     </section>
 
     <section class="dashboard-grid">
-      <div class="dashboard-left-column">
-        <article class="panel auth-panel">
-          <div class="panel-title">
-            <h2>KOOK 授权状态</h2>
-            <span class="refresh-icon">↻</span>
-          </div>
-          <div class="status-card">
-            <strong>KOOK {{ kook_status_label(kook_session.status) }}</strong>
-            <span>{{ '凭证已隐藏' if kook_session.status == 'active' else '请先绑定' }}</span>
-          </div>
-          <dl class="auth-facts">
-            <div><dt>绑定时间</dt><dd>{{ format_beijing_time(kook_session.created_at) }}</dd></div>
-            <div><dt>会话状态</dt><dd><mark>{{ kook_status_label(kook_session.status) }}</mark></dd></div>
-            <div><dt>检查时间</dt><dd>{{ format_beijing_time(kook_session.last_checked_at) }}</dd></div>
-          </dl>
-          <div class="button-row">
-            <a class="button-link" href="/kook/auth">扫码绑定</a>
-            <a class="button-link secondary" href="/kook/auth/manual">手动授权</a>
-          </div>
-        </article>
-
-        <article class="panel selected-guilds-card">
-          <form id="selected-guilds-form" class="selected-guilds-panel" method="post" action="/tasks/batch">
-            <input type="hidden" name="page_size" value="20">
-            <input type="hidden" name="keyword" value="趣味单" data-selected-keyword>
-            <input type="hidden" name="limit_count" value="5" data-selected-limit>
-            <div class="selected-guilds-heading">
-              <div>
-                <h2>预选栏</h2>
-                <p class="micro-copy">多次搜索后，把要抓取的服务器先放到这里。</p>
-              </div>
-            </div>
-            <div class="selected-guilds-list" data-selected-list>
-              <p class="micro-copy">搜索后可把多个服务器加入这里，再一次获取。</p>
-            </div>
-            <div data-selected-hidden></div>
-            <div class="selected-guilds-actions">
-              <button type="submit" disabled>获取预选栏</button>
-              <button class="secondary" type="button" data-clear-selected>清空预选栏</button>
-            </div>
-          </form>
-        </article>
-      </div>
+      <article class="panel auth-panel">
+        <div class="panel-title">
+          <h2>KOOK 授权状态</h2>
+          <span class="refresh-icon">↻</span>
+        </div>
+        <div class="status-card">
+          <strong>KOOK {{ kook_status_label(kook_session.status) }}</strong>
+          <span>{{ '凭证已隐藏' if kook_session.status == 'active' else '请先绑定' }}</span>
+        </div>
+        <dl class="auth-facts">
+          <div><dt>绑定时间</dt><dd>{{ format_beijing_time(kook_session.created_at) }}</dd></div>
+          <div><dt>会话状态</dt><dd><mark>{{ kook_status_label(kook_session.status) }}</mark></dd></div>
+          <div><dt>检查时间</dt><dd>{{ format_beijing_time(kook_session.last_checked_at) }}</dd></div>
+        </dl>
+        <div class="button-row">
+          <a class="button-link" href="/kook/auth">扫码绑定</a>
+          <a class="button-link secondary" href="/kook/auth/manual">手动授权</a>
+        </div>
+      </article>
 
       <article id="discovery" class="panel task-builder-panel">
         <div class="task-builder-header">
@@ -196,9 +182,31 @@
               <p class="micro-copy discovery-empty">没有搜索到候选服务器，请换服务器 ID、公开 ID 或名称重试。</p>
               {% endif %}
             </div>
-            <button type="submit">创建批量任务</button>
+            <button type="submit">创建所选任务</button>
           </form>
         </div>
+      </article>
+
+      <article class="panel selected-guilds-card">
+        <form id="selected-guilds-form" class="selected-guilds-panel" method="post" action="/tasks/batch">
+          <input type="hidden" name="page_size" value="20">
+          <input type="hidden" name="keyword" value="趣味单" data-selected-keyword>
+          <input type="hidden" name="limit_count" value="5" data-selected-limit>
+          <div class="selected-guilds-heading">
+            <div>
+              <h2>已选择的服务器</h2>
+              <p class="micro-copy">多次搜索后，把要抓取的服务器先放到这里。</p>
+            </div>
+          </div>
+          <div class="selected-guilds-list" data-selected-list>
+            <p class="micro-copy">搜索后可把多个服务器加入这里，再一次获取。</p>
+          </div>
+          <div data-selected-hidden></div>
+          <div class="selected-guilds-actions">
+            <button type="submit" disabled>获取预选栏</button>
+            <button class="secondary" type="button" data-clear-selected>清空预选栏</button>
+          </div>
+        </form>
       </article>
     </section>
 
@@ -236,10 +244,10 @@
           {% endif %}
           {% for task in tasks %}
           <tr>
-            <td>{{ task.task_id }}</td>
-            <td>{{ task.guild_id }}</td>
-            <td>{{ task.guild_name }}</td>
-            <td>{{ task.keyword }}</td>
+            <td><span class="truncate-middle" title="{{ task.task_id }}" data-full="{{ task.task_id }}">{{ task.task_id }}</span></td>
+            <td><span class="truncate-middle" title="{{ task.guild_id }}" data-full="{{ task.guild_id }}">{{ task.guild_id }}</span></td>
+            <td><span class="cell-clip" title="{{ task.guild_name }}">{{ task.guild_name }}</span></td>
+            <td><span class="cell-clip" title="{{ task.keyword }}">{{ task.keyword }}</span></td>
             <td>{{ task.amount }}</td>
             <td><span class="badge {{ task.status }}">{{ task.status }}</span></td>
             <td>
@@ -248,7 +256,7 @@
                 <small>{{ task.progress_label }}</small>
               </span>
             </td>
-            <td>{{ format_beijing_time(task.created_at) }}</td>
+            <td><span class="cell-clip" title="{{ format_beijing_time(task.created_at) }}">{{ format_beijing_time(task.created_at) }}</span></td>
             <td><a href="/tasks/{{ task.task_id[1:] }}">查看</a></td>
           </tr>
           {% endfor %}
@@ -467,13 +475,14 @@
     selectedGuildsList.innerHTML = items.map((item) => `
       <div class="selected-guild-item" data-selected-guild-id="${escapeText(item.guild_id)}">
         <span>
-          <strong>${escapeText(item.name || item.guild_id)}</strong>
-          <small>${escapeText(item.guild_id)}</small>
+          <strong class="cell-clip" data-tooltip="${escapeText(item.name || item.guild_id)}" title="${escapeText(item.name || item.guild_id)}">${escapeText(item.name || item.guild_id)}</strong>
+          <small class="truncate-middle" data-full="${escapeText(item.guild_id)}" data-tooltip="${escapeText(item.guild_id)}" title="${escapeText(item.guild_id)}">${escapeText(item.guild_id)}</small>
         </span>
         <b>${escapeText(item.item_count || 0)} 个</b>
         <button class="text-button" type="button" data-remove-selected="${escapeText(item.guild_id)}">移除</button>
       </div>
     `).join("");
+    applyCompactText();
     syncSelectedButtons();
   }
 
@@ -692,5 +701,68 @@
       });
     }
   });
+
+  function middleEllipsize(value, keepStart = 6, keepEnd = 6) {
+    const text = String(value || "");
+    if (text.length <= keepStart + keepEnd + 3) return text;
+    return `${text.slice(0, keepStart)}...${text.slice(-keepEnd)}`;
+  }
+
+  function applyCompactText() {
+    document.querySelectorAll(".truncate-middle[data-full]").forEach((node) => {
+      const full = node.dataset.full || node.textContent || "";
+      node.textContent = middleEllipsize(full);
+      node.setAttribute("title", full);
+      node.dataset.tooltip = full;
+    });
+    document.querySelectorAll(".cell-clip").forEach((node) => {
+      const full = node.getAttribute("title") || node.textContent || "";
+      node.setAttribute("title", full);
+      node.dataset.tooltip = full;
+    });
+  }
+
+  function setupCellTooltips() {
+    const tooltip = document.createElement("div");
+    tooltip.className = "cell-tooltip";
+    document.body.appendChild(tooltip);
+
+    function showTooltip(target) {
+      const text = target.dataset.tooltip || target.getAttribute("title") || "";
+      if (!text) return;
+      tooltip.textContent = text;
+      tooltip.classList.add("visible");
+      const rect = target.getBoundingClientRect();
+      const left = Math.min(window.innerWidth - tooltip.offsetWidth - 12, Math.max(12, rect.left));
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${Math.max(12, rect.top - tooltip.offsetHeight - 10)}px`;
+    }
+
+    function hideTooltip() {
+      tooltip.classList.remove("visible");
+    }
+
+    document.addEventListener("mouseover", (event) => {
+      const target = event.target.closest?.(".truncate-middle, .cell-clip");
+      if (target) showTooltip(target);
+    });
+    document.addEventListener("mouseout", (event) => {
+      if (event.target.closest?.(".truncate-middle, .cell-clip")) hideTooltip();
+    });
+    window.addEventListener("scroll", hideTooltip, { passive: true });
+  }
+
+  function setupDashboardNav() {
+    document.querySelectorAll('.sidebar nav a[href^="/dashboard"]').forEach((link) => {
+      link.addEventListener("click", (event) => {
+        if (window.location.pathname !== "/dashboard") return;
+        window.requestAnimationFrame(() => window.syncSidebarNavState?.());
+      });
+    });
+  }
+
+  applyCompactText();
+  setupCellTooltips();
+  setupDashboardNav();
 </script>
 {% endblock %}

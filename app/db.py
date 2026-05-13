@@ -1045,6 +1045,16 @@ def get_ai_analysis_log_for_user(log_id: int, user_id: int):
         ).fetchone()
 
 
+def delete_ai_analysis_log_for_user(log_id: int, user_id: int) -> int:
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM ai_analysis_logs WHERE id = ? AND user_id = ?",
+            (log_id, user_id),
+        )
+        connection.commit()
+        return int(cursor.rowcount)
+
+
 def list_ai_analysis_media_for_user(user_id: int, media_ids: list[int]):
     cleaned_ids = [int(media_id) for media_id in media_ids if int(media_id) > 0]
     if not cleaned_ids:

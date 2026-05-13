@@ -23,6 +23,7 @@ from app.db import (
     create_ai_analysis_log,
     create_batch_scrape_tasks,
     create_scrape_task,
+    delete_ai_analysis_log_for_user,
     delete_session,
     get_ai_analysis_log_for_user,
     find_guild_id_for_channel,
@@ -443,18 +444,43 @@ async def api_ai_analysis_analyze(request: Request):
     except json.JSONDecodeError:
         body = {}
     api_key = str(body.get("api_key") or "")
-    user_prompt = str(body.get("user_prompt") or "")
+    user_prompt = str(body.get("user_prompt") or "")[:200]
+    try:
+        idea_count = max(1, min(int(body.get("idea_count") or 5), 10))
+    except (TypeError, ValueError):
+        idea_count = 5
+    try:
+        image_limit = max(1, min(int(body.get("image_limit") or 5), 10))
+    except (TypeError, ValueError):
+        image_limit = 5
+    try:
+        max_output_tokens = max(1000, min(int(body.get("max_output_tokens") or 12000), 24000))
+    except (TypeError, ValueError):
+        max_output_tokens = 12000
     task_ids = []
     for raw_id in body.get("task_ids") or []:
         try:
             task_ids.append(int(raw_id))
         except (TypeError, ValueError):
             continue
-    if not task_ids:
-        return JSONResponse({"detail": "missing_task_ids", "message": "请至少选择一个已完成任务"}, status_code=400)
     user_id = int(user["id"])
-    media_rows = list_task_media_for_ai_analysis(user_id, task_ids)
+    media_ids = []
+    for raw_id in body.get("media_ids") or []:
+        try:
+            media_ids.append(int(raw_id))
+        except (TypeError, ValueError):
+            continue
+    if media_ids:
+        media_rows = list_ai_analysis_media_for_user(user_id, media_ids)
+        media_rows = media_rows[:image_limit]
+        task_ids = sorted({int(row["task_id"]) for row in media_rows})
+    else:
+        if not task_ids:
+            return JSONResponse({"detail": "missing_task_ids", "message": "请至少选择一个已完成任务"}, status_code=400)
+        media_rows = list_task_media_for_ai_analysis(user_id, task_ids)[:image_limit]
     media_ids = [int(row["id"]) for row in media_rows]
+    if not media_rows:
+        return JSONResponse({"detail": "missing_media", "message": "请至少选择一张可分析图片"}, status_code=400)
 
     def stream_events():
         analysis_parts: list[str] = []
@@ -462,7 +488,13 @@ async def api_ai_analysis_analyze(request: Request):
         model_name = "qwen3.5-omni-plus"
         finish_reason = ""
         try:
-            for event in stream_fun_order_analysis(api_key, media_rows, user_prompt):
+            for event in stream_fun_order_analysis(
+                api_key,
+                media_rows,
+                user_prompt,
+                idea_count=idea_count,
+                max_output_tokens=max_output_tokens,
+            ):
                 if event.get("type") == "meta":
                     image_count = int(event.get("image_count") or 0)
                     model_name = str(event.get("model") or model_name)
@@ -523,6 +555,17 @@ def ai_analysis_report_page(request: Request, report_id: int) -> HTMLResponse:
             "model_name": log["model"],
         },
     )
+
+
+@app.delete("/api/ai-analysis/reports/{report_id}")
+def api_delete_ai_analysis_report(request: Request, report_id: int):
+    user = current_user(request)
+    if not user:
+        return JSONResponse({"detail": "unauthorized"}, status_code=401)
+    deleted = delete_ai_analysis_log_for_user(report_id, int(user["id"]))
+    if not deleted:
+        return JSONResponse({"detail": "not_found", "message": "报告不存在或无权删除"}, status_code=404)
+    return {"status": "deleted", "report_id": report_id}
 
 
 @app.post("/api/ai-analysis/chat")
